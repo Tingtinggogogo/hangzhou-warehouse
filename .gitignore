@@ -1,0 +1,11 @@
+node_modules/
+private/
+backups/
+*.db
+*.db-*
+data.json
+initial-credentials.json
+token.txt
+.env
+.env.*
+!.env.example

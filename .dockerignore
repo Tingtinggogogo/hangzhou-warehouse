@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!server.js
+!public/
+!public/**
+!test/
+!test/**

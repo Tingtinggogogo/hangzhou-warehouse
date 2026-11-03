@@ -1,0 +1,10 @@
+warehouse.tinsmartfm.com {
+    encode zstd gzip
+    header {
+        Cache-Control "no-store"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "same-origin"
+    }
+    reverse_proxy warehouse-app:8787
+}
