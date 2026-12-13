@@ -14,6 +14,7 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const initSqlJs = require('sql.js');
+const { createReadApi } = require('./warehouse-read-api');
 
 const PORT = Number(process.env.PORT || 8787);
 const DIR = process.env.DATA_DIR || path.join(__dirname, 'private');
@@ -128,9 +129,12 @@ async function main() {
   REV = Number(JSON.parse(getMeta('rev') || '0'));
   initializeCredentials();
 
+  const readApi = createReadApi({ dataDir: DIR, getUsers: () => JSON.parse(getMeta('users') || '[]'), getSnapshot: readAll, getRevision: () => REV });
   const server = http.createServer((req, res) => {
     let p = '';
     try { p = new URL(req.url, 'http://x').pathname; } catch (e) { p = '/'; }
+    // Agent endpoints are isolated from cookie-authenticated legacy routes.
+    if (p === '/api/v1' || p.startsWith('/api/v1/')) return readApi(req, res);
     if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); return res.end(); }
 
     if (p === '/healthz') return sendJSON(res, 200, {ok:true});
