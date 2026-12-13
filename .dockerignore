@@ -8,3 +8,4 @@
 !test/**
 
 !warehouse-read-api.js
+!warehouse-receipts.js

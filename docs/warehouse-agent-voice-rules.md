@@ -1,6 +1,6 @@
 # Warehouse Agent Voice & Conversation Rules — v0.1
 
-Status: agent behavior contract; no production write implementation yet. Applies to any approved enterprise AI portal, native tool caller, MCP client, or standalone agent. Voice and typed text follow the same business workflow. The host provides speech transcription, which is not guaranteed to be correct. This is not a speech recognition engine or a guarantee of recognition accuracy.
+Status: agent behavior contract; receipt draft and human approval pilot implemented on the development branch only. Applies to any approved enterprise AI portal, native tool caller, MCP client, or standalone agent. Voice and typed text follow the same business workflow. The host provides speech transcription, which is not guaranteed to be correct. This is not a speech recognition engine or a guarantee of recognition accuracy.
 
 ## 1. Interpret safely
 
@@ -21,8 +21,8 @@ Status: agent behavior contract; no production write implementation yet. Applies
 
 ## 3. Draft / edit / confirm
 
-- Until receipt draft endpoints are implemented and deployed, provide a simulated or textual preview only, explicitly labeled "未提交 / 模拟". Never tell a user the warehouse has been updated.
-- Future draft flow: call prepare, display backend canonical preview including site, item ID or new item, name, brand/model, location, unit, quantity, date, actual arrival, threshold, current and projected stock, and draft status. Use the receipt draft version supplied by the server.
+- When the draft endpoints are unavailable or not authorized, provide a simulated or textual preview only, explicitly labeled "未提交 / 模拟". Never tell a user the warehouse has been updated.
+- With the receipt tools enabled: call prepare, display backend canonical preview including site, item ID or new item, name, brand/model, location, unit, quantity, date, actual arrival, threshold, current and projected stock, and draft status. Use the receipt draft version supplied by the server.
 - User may correct fields by speech or text; update the same draft, invalidate previous approval, and present the revised canonical preview.
 - Final confirmation must be a trusted, authenticated human event bound to the current draft version. A model-generated boolean or a transcript saying "confirmed" is not sufficient. v1 trusted approval page requires browser confirmation with warehouse session/CSRF; voice-only approval is deferred until the host supports verifiable human consent. No commit tool in the agent OpenAPI.
 - A cancelled, expired, rejected, or unconfirmed draft does not change inventory. If data changed, show the refreshed preview and obtain a new confirmation.

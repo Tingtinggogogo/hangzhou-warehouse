@@ -192,7 +192,7 @@ function createReadApi({dataDir,getUsers,getSnapshot,getRevision,now=Date.now}) 
     if (++b.count>60) fail(429,'rate_limited','Read request rate exceeded');
     return credential;
   }
-  return function handle(req,res) {
+  function handle(req,res) {
     const request_id=crypto.randomUUID();
     const send=(status,obj)=>{
       res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',
@@ -245,7 +245,9 @@ function createReadApi({dataDir,getUsers,getSnapshot,getRevision,now=Date.now}) 
       console.error('[warehouse-read-api]',request_id,'internal_error');
       return send(500,{error:{code:'internal_error',message:'Unable to read warehouse data',request_id}});
     }
-  };
+  }
+  handle.authenticate = authenticate;
+  return handle;
 }
 
-module.exports={createReadApi,buildInventory,digest,CONFIG_NAME};
+module.exports={createReadApi,buildInventory,digest,CONFIG_NAME,ApiError,fail,day,normalize,loadCredentials};
