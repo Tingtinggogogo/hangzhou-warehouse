@@ -148,3 +148,66 @@ test('rejects ambiguous inputs, unauthorized access, cancelled and expired draft
   assert.equal(ok.transaction_id,1);
   assert.equal((await call('/api/data',op)).data.txs[0].submittedBy,'operator');
 });
+
+const {reviewDocument}=require('../warehouse-documents');
+const previewURL='/api/v1/sites/HZ/receipts/document-preview';
+const received={source_line:'P1-1',name:'模拟件',model:'ABC',unit:'个',ordered_quantity:50,delivered_quantity:49,
+  received_quantity:48,received_unit:'个',received_date:'2025-01-05',arrival_confirmed:true,uncertain_fields:[]};
+
+test('document preview: read-only access, partial arrivals, no stock change and draft compatibility',async t=>{
+  const {call,auth,login,create,dir}=await fixture(t);
+  const admin=await login('admin'),dbFile=path.join(dir,'warehouse.db');
+  const before=fs.readFileSync(dbFile);
+  const order={document_type:'purchase_order',lines:[received,
+    {source_line:'P1-2',name:'新品',unit:'盒',ordered_quantity:10,uncertain_fields:['model']}]};
+  await call(previewURL,{},'POST',order,401);
+  await call(previewURL,admin,'POST',order,401);
+  await call(previewURL.replace('/HZ/','/SH/'),auth[0],'POST',order,403);
+  await call(previewURL,auth[0],'POST',{...order,attachment_url:'https://example.invalid'},400);
+  await call(previewURL,auth[0],'POST',{...order,lines:Array(51).fill(received)},422);
+  await call(previewURL,auth[0],'POST',{...order,lines:[received,received]},422);
+  await call(previewURL,auth[0],'POST',{...order,lines:[{...received,confirmed:true}]},400);
+  await call(previewURL,auth[0],'POST',{...order,lines:[{...received,name:'x'.repeat(65536)}]},413);
+  const review=await call(previewURL,auth[2],'POST',order);
+  assert.equal(review.preview_only,true);
+  assert.equal(review.ready_for_draft,1);
+  assert.equal(review.needs_review,1);
+  const [ok,missing]=review.lines;
+  assert.deepEqual(ok.warnings,['less_than_ordered_quantity','less_than_delivered_quantity']);
+  assert.deepEqual(ok.proposed_receipt,{...line,quantity:48});
+  assert.equal(missing.proposed_receipt,null);
+  assert.ok(missing.issues.includes('check_new_item'));
+  assert.ok(missing.issues.includes('need_received_quantity'));
+  assert.equal(JSON.stringify(review).includes('submittedBy'),false);
+  assert.deepEqual(fs.readFileSync(dbFile),before);
+  await create(ok.proposed_receipt,crypto.randomUUID(),auth[2],403);
+  const draft=await create(ok.proposed_receipt);
+  assert.equal(draft.preview.projected_stock,50);
+  assert.equal((await call('/api/data',admin)).data.txs.length,0);
+});
+
+test('photo and delivery note review keeps ambiguous lines separate and blocks uncertain quantities',()=>{
+  const items=[1,2].map(id=>({id,loc:'B'+id,name:'模拟件',model:'ABC',brand:'Test',opening:1,unit:'个'}));
+  const run=(lines,type='photo')=>reviewDocument({document_type:type,lines},{items,txs:[]},3,'2025-01-05').lines;
+  const [ambiguous]=run([received]);
+  assert.equal(ambiguous.candidate_count,2);
+  assert.equal(ambiguous.proposed_receipt,null);
+  const selected={...received,item_id:2};
+  assert.equal(run([selected])[0].proposed_receipt.item_id,2);
+  for(const [patch,issue] of [
+    [{model:'ABC1'},'selection_conflict'],[{received_quantity:0},'not_received'],
+    [{received_quantity:51},'exceeds_ordered_quantity'],[{received_quantity:1.5},'check_received_quantity'],
+    [{received_unit:'箱'},'received_unit_mismatch'],[{unit:'箱'},'unit_mismatch'],
+    [{received_date:'2025-01-06'},'future_date'],[{received_date:'2025-02-30'},'invalid_date'],
+    [{arrival_confirmed:false},'confirm_arrival'],[{uncertain_fields:['model']},'verify_extraction']
+  ]){
+    const [r]=run([{...selected,...patch}],'delivery_note');
+    assert.ok(r.issues.includes(issue),issue);assert.equal(r.proposed_receipt,null);
+  }
+  const repeated=run([selected,{...selected,source_line:'P2-1'}]);
+  assert.equal(repeated.length,2);
+  assert.ok(repeated.every(r=>r.issues.includes('possible_repeated_item')&&!r.proposed_receipt));
+  const [partial]=run([{source_line:'P1-1',model:'ABC',location:'B1',ordered_quantity:12,unit:'个',uncertain_fields:[]}]);
+  assert.equal(partial.item.item_id,1);assert.equal(partial.proposed_receipt,null);
+  assert.ok(partial.issues.includes('confirm_arrival'));
+});

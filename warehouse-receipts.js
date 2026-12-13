@@ -4,6 +4,7 @@ const path = require('node:path');
 const {isDeepStrictEqual} = require('node:util');
 const {ApiError,fail,day,normalize,loadCredentials,CONFIG_NAME,buildInventory,digest} = require('./warehouse-read-api');
 
+const {reviewDocument}=require('./warehouse-documents');
 const SITE='HZ';
 const ROOT='/api/v1/sites/HZ/receipts/drafts';
 const clockDay = () => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date());
@@ -73,12 +74,12 @@ function preview(s,p) {
     fail(422,'stock_range','Check inventory range');
   return {item,current_stock:current,projected_stock:current+p.quantity};
 }
-async function json(req) {
+async function json(req,limit=8192) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||'')) fail(415,'json_required','Use application/json');
   const chunks=[]; let size=0;
   for await (const chunk of req.iterator({destroyOnReturn:false})) {
     size+=chunk.length;
-    if (size>8192) { req.resume(); fail(413,'too_large','Maximum 8192 bytes'); }
+    if (size>limit) { req.resume(); fail(413,'too_large','Maximum '+limit+' bytes'); }
     chunks.push(chunk);
   }
   try { return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))); }
@@ -190,6 +191,15 @@ function createReceipts({dataDir,authenticate,sessionUser,getSnapshot,db,revisio
     };
     const page=pathname.startsWith('/approve/');
     try {
+      const doc=/^\/api\/v1\/sites\/([A-Za-z0-9_-]+)\/receipts\/document-preview$/.exec(pathname);
+      if (doc) {
+        if (req.method!=='POST') fail(405,'method_not_allowed','Use POST');
+        if (req.url.includes('?')) fail(400,'invalid_parameter','Query parameters are not allowed');
+        const body=await json(req,65536);
+        const credential=authenticate(req);
+        if (doc[1]!==SITE || !credential.site_ids.includes(SITE)) fail(403,'forbidden','Site not authorized');
+        return send(200,reviewDocument(body,getSnapshot(),revision(),clockDay()));
+      }
       const route=page? /^\/approve\/receipts\/([a-f0-9-]{36})$/.exec(pathname):
         /^\/api\/v1\/sites\/([A-Za-z0-9_-]+)\/receipts\/drafts(?:\/([a-f0-9-]{36})(?:\/(cancel|commit))?)?$/.exec(pathname);
       if (!route) fail(404,'not_found','No such route');
