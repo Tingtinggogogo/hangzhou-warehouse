@@ -6,3 +6,7 @@
 !public/**
 !test/
 !test/**
+
+!warehouse-read-api.js
+!warehouse-receipts.js
+!warehouse-documents.js

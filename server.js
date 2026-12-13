@@ -3,7 +3,7 @@
    杭州宜家备件仓库管理系统 · 内网共享服务器（SQLite 数据库版）
    - 数据库：warehouse.db（SQLite，经 sql.js 纯 WASM 读写，无原生编译）
    - 启动时：有 warehouse.db 直接加载；否则建库并从 data.json 导入
-   - API 与前端完全兼容：GET/PUT /api/data、GET /api/ping（x-token 鉴权、rev 乐观锁 409）
+   - API 与前端完全兼容：GET/PUT /api/data、GET /api/ping（会话鉴权、rev 乐观锁 409）
    - 每次保存前自动备份 warehouse.db 到 backups/（保留最近 30 份）
    启动：node server.js   （端口可用环境变量 PORT=8787 修改）
    ============================================================ */
@@ -14,7 +14,10 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 const initSqlJs = require('sql.js');
+const { createReadApi } = require('./warehouse-read-api');
 
+const { createReceipts } = require('./warehouse-receipts');
+let receipts, SQL;
 const PORT = Number(process.env.PORT || 8787);
 const DIR = process.env.DATA_DIR || path.join(__dirname, 'private');
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
@@ -83,10 +86,10 @@ function readAll() {
 
 function persist() {  /* 原子写盘：临时文件 + 改名 */
   const tmp = DB_FILE + '.tmp';
-  fs.writeFileSync(tmp, Buffer.from(db2.export()));
+  fs.writeFileSync(tmp, Buffer.from(db2.export()), {mode:0o600,flush:true});
   fs.renameSync(tmp, DB_FILE);
 }
-function backupDb() {  /* 每次保存前备份整库，保留最近 30 份 */
+function backupDb(required = false) {  /* 每次保存前备份整库，保留最近 30 份 */
   try {
     if (!fs.existsSync(DB_FILE)) return;
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
@@ -95,7 +98,26 @@ function backupDb() {  /* 每次保存前备份整库，保留最近 30 份 */
     fs.copyFileSync(DB_FILE, path.join(BACKUP_DIR, name));
     const olds = fs.readdirSync(BACKUP_DIR).filter(f => f.startsWith('warehouse_')).sort();
     while (olds.length > 30) fs.unlinkSync(path.join(BACKUP_DIR, olds.shift()));
-  } catch (e) { console.error('[备份失败]', e.message); }
+  } catch (e) { if (required) throw e; console.error('[备份失败]', e.message); }
+}
+
+// No await between checking the revision and publishing the durable snapshot.
+function atomic(change, advance = false) {
+  const snapshot = db2.export();
+  backupDb(true);
+  try {
+    db2.run('BEGIN');
+    change(db2);
+    if (advance) setMeta('rev', JSON.stringify(REV + 1));
+    db2.run('COMMIT');
+    persist();
+    if (advance) REV++;
+  } catch (err) {
+    const damaged = db2;
+    db2 = new SQL.Database(snapshot);
+    damaged.close();
+    throw err;
+  }
 }
 
 function cors(res) {
@@ -108,7 +130,7 @@ function cors(res) {
 function sendJSON(res, code, obj) { cors(res); res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); }
 
 async function main() {
-  const SQL = await initSqlJs({ locateFile: f => path.join(__dirname, 'node_modules', 'sql.js', 'dist', f) });
+  SQL = await initSqlJs({ locateFile: f => path.join(__dirname, 'node_modules', 'sql.js', 'dist', f) });
   if (fs.existsSync(DB_FILE)) {
     db2 = new SQL.Database(fs.readFileSync(DB_FILE));
     db2.run(SCHEMA);
@@ -128,9 +150,18 @@ async function main() {
   REV = Number(JSON.parse(getMeta('rev') || '0'));
   initializeCredentials();
 
+  const readApi = createReadApi({ dataDir: DIR, getUsers: () => JSON.parse(getMeta('users') || '[]'), getSnapshot: readAll, getRevision: () => REV });
+  receipts = createReceipts({
+    dataDir: DIR, authenticate: readApi.authenticate, sessionUser, getSnapshot: readAll,
+    db: () => db2, revision: () => REV, setMeta, atomic
+  });
   const server = http.createServer((req, res) => {
     let p = '';
     try { p = new URL(req.url, 'http://x').pathname; } catch (e) { p = '/'; }
+    if (p.startsWith('/approve/receipts/') || /^\/api\/v1\/sites\/[^/]+\/receipts(?:\/|$)/.test(p))
+      return receipts.handle(req,res,p);
+    // Agent endpoints are isolated from cookie-authenticated legacy routes.
+    if (p === '/api/v1' || p.startsWith('/api/v1/')) return readApi(req, res);
     if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); return res.end(); }
 
     if (p === '/healthz') return sendJSON(res, 200, {ok:true});
@@ -307,14 +338,10 @@ async function api(req,res,p) {
       const j=await bodyJSON(req);
       if(j.rev !== REV)return sendJSON(res,409,{error:'其他人已保存，请刷新后重试',rev:REV});
       const previous=exposedData();
-      try {validateWrite(j.data,previous,user);}catch(e){return sendJSON(res,403,{error:e.message});}
+      if (!sessionUser(req)) return sendJSON(res,401,{error:'请重新登录'});
+      try {validateWrite(j.data,previous,user);receipts.protectPosted(j.data,previous);}catch(e){return sendJSON(res,403,{error:e.message});}
       const credentials=JSON.parse(getMeta('users'));j.data.users=credentials;
-      backupDb();const snapshot=Buffer.from(db2.export());const oldRev=REV;
-      try {
-        db2.run('BEGIN');writeAll(j.data);setMeta('rev',JSON.stringify(REV+1));db2.run('COMMIT');persist();REV++;
-      } catch(e) {
-        const SQL=await initSqlJs({locateFile:f=>path.join(__dirname,'node_modules/sql.js/dist',f)});db2.close();db2=new SQL.Database(snapshot);REV=oldRev;throw e;
-      }
+      atomic(()=>writeAll(j.data),true);
       return sendJSON(res,200,{ok:true,rev:REV});
     }
     return sendJSON(res,404,{error:'接口不存在'});

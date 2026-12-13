@@ -9,3 +9,6 @@ token.txt
 .env
 .env.*
 !.env.example
+
+# Agent credential configuration must remain server-private.
+agent-read-credentials.json

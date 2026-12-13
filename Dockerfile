@@ -2,7 +2,7 @@ FROM node:24-bookworm-slim AS base
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
-COPY server.js ./
+COPY server.js warehouse-read-api.js warehouse-receipts.js warehouse-documents.js ./
 COPY public ./public
 FROM base AS test
 COPY test ./test
