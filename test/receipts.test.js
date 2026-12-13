@@ -211,3 +211,55 @@ test('photo and delivery note review keeps ambiguous lines separate and blocks u
   assert.equal(partial.item.item_id,1);assert.equal(partial.proposed_receipt,null);
   assert.ok(partial.issues.includes('confirm_arrival'));
 });
+
+test('order to receipt: reconcile three extracted lines, post only actual delivery, restore and recheck',async t=>{
+  const {dir,call,create,login,proof,auth,start,end}=await fixture(t);
+  const origin='/api/v1/sites/HZ';
+  const operator=await login('operator');
+  const order={document_type:'purchase_order',lines:[
+    {source_line:'P1-L01',name:'模拟件',brand:'Test',model:'ABC',unit:'个',ordered_quantity:50,uncertain_fields:[]},
+    {source_line:'P1-L02',name:'模拟滤芯',brand:'Demo',model:'F-003',unit:'盒',ordered_quantity:10,uncertain_fields:[]},
+    {source_line:'P1-L03',name:'模拟垫片',brand:'Demo',model:'01-A',unit:'包',ordered_quantity:6,uncertain_fields:[]}
+  ]};
+  const date='2026-12-13';
+  const initial=await call(previewURL,auth[1],'POST',order);
+  assert.equal(initial.ready_for_draft,0);
+  assert.equal(initial.lines[0].item.stock,2);
+  assert.equal(initial.lines[2].extracted.model,'01-A');
+  Object.assign(order.lines[0],{received_quantity:48,received_unit:'个',received_date:date,arrival_confirmed:true});
+  order.lines[1].received_quantity=0;
+  const review=await call(previewURL,auth[1],'POST',order);
+  assert.deepEqual(review.lines.map(l=>l.proposed_receipt?.quantity??null),[48,null,null]);
+  const key=crypto.randomUUID(),request=review.lines[0].proposed_receipt;
+  const draft=await create(request,key,auth[1]);
+  const statusURL=base+'/'+draft.draft_id;
+  const confirm=await proof(draft,operator);
+  const posted=await call(statusURL+'/commit',operator,'POST',confirm);
+  assert.equal(posted.resulting_stock,50);
+  assert.equal((await call(statusURL+'/commit',operator,'POST',confirm)).transaction_id,posted.transaction_id);
+  const checkPosted=async()=>{
+    assert.equal((await call(statusURL,auth[1])).status,'committed');
+    assert.equal((await call(origin+'/inventory?item_id=1',auth[1])).data[0].stock,50);
+    const range='?from='+date+'&to='+date;
+    const history=await call(origin+'/transactions'+range+'&type=in',auth[1]);
+    assert.equal(history.total,1);
+    assert.equal(history.data[0].quantity,48);
+    const report=await call(origin+'/summary'+range,auth[1]);
+    assert.equal(report.quantities_by_unit[0].in_quantity,48);
+    assert.equal(report.quantities_by_unit[0].stock_quantity,50);
+  };
+  await checkPosted();
+  // The next draft creates a backup containing the first committed receipt.
+  const before=fs.readFileSync(path.join(dir,'warehouse.db'));
+  const pending=await create({...request,quantity:1},crypto.randomUUID(),auth[1]);
+  await end();
+  const folder=path.join(dir,'backups');
+  const saved=fs.readdirSync(folder).find(f=>fs.readFileSync(path.join(folder,f)).equals(before));
+  assert.ok(saved,'pre-write backup of the committed receipt');
+  fs.copyFileSync(path.join(folder,saved),path.join(dir,'warehouse.db'));
+  await start();
+  await checkPosted();
+  await call(base+'/'+pending.draft_id,auth[1],'GET',undefined,404);
+  assert.equal((await create(request,key,auth[1],200)).transaction_id,posted.transaction_id);
+  assert.equal((await call('/api/data',await login('operator'))).data.txs.length,1);
+});
