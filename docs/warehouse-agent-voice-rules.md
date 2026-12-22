@@ -1,6 +1,6 @@
 # Warehouse Agent Voice & Conversation Rules — v0.1
 
-Status: agent behavior contract; receipt draft and human approval pilot implemented on the development branch only. Applies to any approved enterprise AI portal, native tool caller, MCP client, or standalone agent. Voice and typed text follow the same business workflow. The host provides speech transcription, which is not guaranteed to be correct. This is not a speech recognition engine or a guarantee of recognition accuracy.
+Status: agent behavior contract; receipt draft and human approval pilot disabled by default. Applies to any approved enterprise AI portal, native tool caller, MCP client, or standalone agent. Voice and typed text follow the same business workflow. The host provides speech transcription, which is not guaranteed to be correct. This is not a speech recognition engine or a guarantee of recognition accuracy.
 
 ## 1. Interpret safely
 
@@ -52,3 +52,5 @@ Status: agent behavior contract; receipt draft and human approval pilot implemen
 ## 5. Evidence and evaluation
 
 Transcript examples are design acceptance cases, not recorded audio tests. Actual recognition accuracy must be evaluated with approved test utterances, different accents, mixed Chinese/English model numbers, background noise, interruptions and corrections on each supported AI host. Measure wrong item/quantity/unit rate, clarification rate, duplicate-write rate and final successful receipts. Require zero committed receipts for unconfirmed, unauthorized or ambiguous cases in the controlled acceptance suite. Record model/host, version, expected structured fields and actual result without unnecessary personal data.
+
+For multi-line documents, repeat the affected source lines and units when interpreting voice. If the speaker corrects one line, replace only that line. Recheck the whole preview. Keep unmentioned receipts unknown, preserve zero and never treat a quote as a purchase. Ask for explicit user verification of variants and quantity differences before setting the respective flags. For a batch use the batch workflow in warehouse-agent-documents.md. The person selects eligible lines in the warehouse browser. Never trigger a commit.

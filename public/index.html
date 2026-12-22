@@ -81,6 +81,19 @@ footer{max-width:1400px;margin:0 auto;padding:10px 16px 30px;color:var(--muted);
 .count-sum{background:#fef9c3;border:1px solid #fde047;border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;display:none}
 .inline-check{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ink)}
 hr{border:none;border-top:1px solid var(--line);margin:10px 0}
+#tab-in .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+#tab-in .panel{min-width:0}
+#tab-in .intake-fields{display:grid;grid-template-columns:2fr minmax(90px,1fr);gap:10px}
+#tab-in input{max-width:100%;min-width:0}
+#tab-in label{min-width:0}
+#inChoices,#sgList{max-height:255px;overflow:auto}
+#inChoices button,#sgList article{display:block;text-align:left;font:inherit;color:var(--ink);background:white;border:1px solid var(--line);border-radius:9px;padding:10px;width:100%;margin:4px 0;overflow-wrap:anywhere}
+#inChoices button:hover,#inChoices button:focus{background:var(--chip);border-color:var(--blue);cursor:pointer}
+#inChoices small,#sgList small{display:block;color:var(--muted);margin-top:4px}
+#suggestionPanel summary{color:var(--blue-d);font-size:13px;cursor:pointer}
+#suggestionPanel[open] summary,#suggestionPanel .intake-fields{margin-bottom:10px}
+#sgMessage{color:var(--blue-d)}
+@media(max-width:900px){#tab-in .grid2{grid-template-columns:minmax(0,1fr)}}
 </style>
 </head>
 <body class="lock-screen"><script>try{document.getElementById("lockBox").style.display="flex"}catch(e){}</script>
@@ -157,7 +170,19 @@ hr{border:none;border-top:1px solid var(--line);margin:10px 0}
     <div class="panel">
       <h3>入库登记<small>保存后立即生效并记入流水</small></h3>
       <div class="filters" style="flex-direction:column;align-items:stretch;gap:10px">
-        <label>选择物料（可输入关键词过滤）<select id="inItem" size="1"></select></label>
+        <div class="intake-fields">
+          <label>查找物料<input id="inSearch" type="search" autocomplete="off" placeholder="输入品名或型号"></label>
+          <label>仓库编号<input id="inNumber" type="number" min="1" placeholder="可选"></label>
+        </div>
+        <input id="inItem" type="hidden">
+        <div id="inChoices" aria-live="polite"></div>
+        <details id="suggestionPanel"><summary>找不到物料？提交新品建议 / 查看进度</summary>
+          <div class="intake-fields"><label>品名 *<input id="sgName" maxlength="100"></label><label>单位<input id="sgUnit" maxlength="24"></label></div>
+          <div class="intake-fields"><label>型号<input id="sgModel" maxlength="100"></label><label>品牌<input id="sgBrand" maxlength="100"></label></div>
+          <label>库位<input id="sgLocation" maxlength="100"></label>
+          <p><button class="btn sm" id="sgPost">提交建议</button> <button class="btn sm ghost" id="sgReload">刷新进度</button></p>
+          <div role="status" id="sgMessage"></div><div id="sgList"></div>
+        </details>
         <div class="iteminfo" id="inInfo" style="display:none"></div>
         <label>入库数量 <input id="inQty" type="number" min="1" step="1" style="width:120px"></label>
         <label>日期 <input id="inDate" type="date" style="width:160px"></label>
@@ -250,7 +275,7 @@ hr{border:none;border-top:1px solid var(--line);margin:10px 0}
         <label>* 位置 <input id="nLoc" placeholder="如 1-1-4"></label>
         <label>品牌 <input id="nBrand"></label>
         <label>* 品名 <input id="nName"></label>
-        <label>物料型号 <input id="nModel" list="modelList" placeholder="如 YJV-3x1.5 / YJV-3*1.5"></label>
+        <label>物料型号（可自由填写） <input id="nModel" list="modelList" placeholder="如 YJV-3x1.5 / YJV-3*1.5"></label>
         <datalist id="modelList"></datalist>
         <label>单位 <input id="nUnit" placeholder="个/把/台…"></label>
         <label>最低库存 <input id="nMin" type="number" min="0" step="1"></label>
@@ -543,9 +568,9 @@ var NET={mode:'online',url:location.origin,rev:0,busy:false};
 var saveQueue=Promise.resolve(), queuedSaves=0, failedSave=false;
 async function apiJSON(url, options){
   var o=options||{};o.credentials='same-origin';
-  if(o.body)o.headers={'Content-Type':'application/json'};
+  if(o.body)o.headers={...o.headers,'Content-Type':'application/json'};
   var r=await fetch(url,o), j=await r.json();
-  if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+  if(!r.ok)throw new Error(j.error?.message||j.error||('HTTP '+r.status));
   return j;
 }
 function netBase(){return location.origin;}
@@ -561,10 +586,15 @@ function save(){
   }).catch(async function(e){
     failedSave=true;
     try{DB=await netFetchData();ensureShape(DB);renderAll();}catch(_){}
-    alert('操作未保存：'+e.message+'。已停止后续保存，请刷新页面后重新操作。');
+    alert('未能确认保存结果：'+e.message+'。请刷新并查阅流水后再操作。');
   }).finally(function(){queuedSaves--;NET.busy=queuedSaves>0;netSetBadge();});
+  return saveQueue.then(()=>!failedSave);
 }
-async function refreshServer(){if(NET.busy||!CURRENT||failedSave)return;try{var j=await apiJSON('/api/ping');if(j.rev!==NET.rev){DB=await netFetchData();ensureShape(DB);renderAll();}}catch(e){netMsg('连接中断，请稍后刷新。',true);}}
+async function refreshServer(){if(NET.busy||!CURRENT||failedSave)return;try{var old=NET.rev,j=await apiJSON('/api/ping');
+ if(j.rev!==old&&!NET.busy&&!failedSave){
+   var fresh=await apiJSON('/api/data');
+   if(!NET.busy&&!failedSave&&NET.rev===old){NET.rev=fresh.rev;DB=fresh.data;ensureShape(DB);clearIntake();renderAll();}
+ }}catch(e){netMsg('连接中断，请稍后刷新。',true);}}
 setInterval(refreshServer,15000);
 window.addEventListener('beforeunload',function(e){if(NET.busy){e.preventDefault();e.returnValue='正在保存';}});
 function ensureShape(db){
@@ -770,7 +800,7 @@ function renderStock(){
     return '<tr>'+cell+'</tr>';
   }).join('') || '<tr><td colspan="9" style="color:#6b7280">无匹配记录</td></tr>';
 }
-window.quickIn=function(id){ gotoTab('in'); $('inItem').value=id; showInfo('in'); };
+window.quickIn=function(id){ gotoTab('in'); selectIntake(id); };
 window.quickOut=function(id){ gotoTab('out'); $('outItem').value=id; showInfo('out'); };
 window.quickCount=function(id){ gotoTab('count'); $('cQ').value=itemById(id).name; renderCount(); };
 
@@ -792,20 +822,122 @@ function showInfo(which){
 }
 
 /* =================== 入出库主流程 =================== */
-$('inItem').addEventListener('change',function(){ showInfo('in'); });
+let suggestionAttempt=null;
+async function listSuggestions(){
+  const box=$('sgList');
+  try{
+    const {suggestions}=await apiJSON('/api/item-suggestions');
+    box.textContent=suggestions.length?'':'还没有建议';
+    for(const s of suggestions){
+      const card=document.createElement('article');
+      const it=itemById(s.item_id);
+      card.textContent=[s.name,s.brand,s.model,s.unit,s.location].filter(Boolean).join(' · ');
+      const msg=document.createElement('small');
+      msg.textContent=s.status==='pending'?'待管理员处理':s.status==='returned'?'请补充信息后重新提交':it?'已关联 #'+it.id+' '+itemLabel(it):'已关联，请刷新核对档案';
+      card.append(msg);
+      function action(title,run){
+        const b=document.createElement('button');
+        b.className='btn sm ghost';b.textContent=title;b.onclick=run;card.append(b);
+      }
+      if(it)action('选用物料',()=>{selectIntake(it.id);$('suggestionPanel').open=false;});
+      if(s.status==='pending'&&hasPerm('addItem')){
+        action('去物料管理建档',()=>{
+          gotoTab('base');
+          for(const k of ['Name','Unit','Brand','Model','Loc'])$('n'+k).value=s[k==='Loc'?'location':k.toLowerCase()]||'';
+          $('nOpen').value='0';$('nName').focus();
+        });
+        async function decide(back){
+          const item=itemById(Number($('inItem').value));
+          if(!back&&!item)return $('sgMessage').textContent='请先在上方选择要关联的仓库物料';
+          if(!confirm(back?'退回此建议？':'将「'+s.name+'」关联至 #'+item.id+' '+itemLabel(item)+'？本次不入库。'))return;
+          try{
+            await apiJSON('/api/item-suggestions/'+s.id,{method:'POST',body:JSON.stringify({expected_revision:NET.rev,...(back?{return_for_review:true}:{item_id:item.id})})});
+            $('sgMessage').textContent='已处理，尚未入库';await listSuggestions();
+          }catch(e){$('sgMessage').textContent=e.message;}
+        }
+        action('关联上方所选物料',()=>decide(false));action('退回补充',()=>decide(true));
+      }
+      box.append(card);
+    }
+  }catch(e){box.textContent=e.message;}
+}
+$('suggestionPanel').ontoggle=function(){
+  if(this.open){
+    if(!$('sgName').value&&!$('inItem').value)$('sgName').value=$('inSearch').value;
+    listSuggestions();
+  }
+};
+$('sgReload').onclick=listSuggestions;
+$('sgPost').onclick=async function(){
+  const values={};
+  for(const k of ['Name','Brand','Model','Unit','Location']){
+    const v=$('sg'+k).value.trim();if(v)values[k.toLowerCase()]=v;
+  }
+  if(!values.name)return $('sgMessage').textContent='请填写品名';
+  const body=JSON.stringify(values);
+  if(suggestionAttempt?.body!==body)suggestionAttempt={body,key:crypto.randomUUID()};
+  this.disabled=true;
+  try{
+    await apiJSON('/api/item-suggestions',{method:'POST',body,headers:{'Idempotency-Key':suggestionAttempt.key}});
+    suggestionAttempt=null;$('sgMessage').textContent='建议已提交，尚未入库';
+    for(const el of document.querySelectorAll('#suggestionPanel input'))el.value='';
+    await listSuggestions();
+  }catch(e){$('sgMessage').textContent=e.message;}
+  finally{this.disabled=false;}
+};
+function intakeChoices(items,word,number){
+  const key=word.trim().toLowerCase();
+  return items.filter(i=>(!number||i.id===Number(number))&&
+    [i.name,i.model].some(x=>String(x||'').toLowerCase().includes(key))).slice(0,30);
+}
+function selectIntake(id){
+  const it=itemById(id);
+  if(!it)return clearIntake();
+  $('inSearch').value=it.name;$('inNumber').value=id;$('inItem').value=id;
+  $('inChoices').textContent='';$('inErr').textContent='';$('inOk').textContent='';showInfo('in');
+}
+function clearIntake(){
+  $('inItem').value='';$('inChoices').textContent='';$('inOk').textContent='';showInfo('in');
+}
+function searchIntake(){
+  clearIntake();
+  $('inErr').textContent='';
+  const word=$('inSearch').value.trim(),number=$('inNumber').value;
+  if(!CURRENT||(!number&&!word))return;
+  const rows=intakeChoices(DB.items,word,number);
+  const list=$('inChoices');
+  list.textContent=rows.length?'请选择物料'+(rows.length===30?' · 仅显示前 30 项，请细化搜索':''):
+    number?'没有匹配，请核对编号与名称。':'未找到物料，可提交新品建议。';
+  for(const it of rows){
+    const b=document.createElement('button');
+    b.innerHTML='<strong>#'+it.id+'　'+esc(it.name)+'</strong>　'+esc(it.model||'未填型号')+
+      '<small>'+esc(it.brand||'未填品牌')+' · 库位 '+esc(it.loc)+' · 库存 '+fmt(stockOf(DB,it.id))+' '+esc(it.unit||'单位待补')+'</small>';
+    b.onclick=()=>selectIntake(it.id); list.append(b);
+  }
+}
+$('inSearch').oninput=()=>{$('inNumber').value='';searchIntake();};
+$('inNumber').oninput=searchIntake;
+
 $('outItem').addEventListener('change',function(){ showInfo('out'); });
 
-function submitIn(){
+async function submitIn(){
   $('inErr').textContent=''; $('inOk').textContent='';
   var id=Number($('inItem').value), qty=num($('inQty').value), date=$('inDate').value||today();
   var it=itemById(id);
   if(!CURRENT) return $('inErr').textContent='请先登录';
-  if(!it) return $('inErr').textContent='请选择物料';
-  if(!qty||qty<=0) return $('inErr').textContent='入库数量必须大于0';
+  if(!it||it.name!==$('inSearch').value||it.id!==Number($('inNumber').value)) return $('inErr').textContent='请在结果中选择物料';
+  if(!it.unit?.trim())return $('inErr').textContent='缺少单位，请管理员补齐档案';
+  if(failedSave||NET.busy)return $('inErr').textContent='请先等待保存完成或刷新页面核对流水';
+  if(!Number.isSafeInteger(qty)||qty<=0||qty>1000000||date>today()) return $('inErr').textContent='请填写 1 至 1000000 的整数和不晚于今天的日期';
   DB.txs.push({id:++DB.seq.tx, itemId:id, type:'in', qty:qty, delta:null,
     date:date, period:'', col:'入库登记', note:$('inNote').value.trim()||'入库登记',
     submittedBy:CURRENT.username, approvedBy:'', by:$('inBy').value.trim()||CURRENT.display });
-  save(); $('inOk').textContent='✔ 入库成功：'+itemLabel(it)+' +'+fmt(qty);
+  const controls=[...document.querySelectorAll('#tab-in input,#inSubmit')];
+  controls.forEach(el=>el.disabled=true);
+  const ok=await save();
+  controls.forEach(el=>el.disabled=false);
+  if(!ok)return $('inErr').textContent='未确认保存，请刷新后核对流水。';
+  $('inOk').textContent='✔ 入库成功　'+itemLabel(it)+' +'+fmt(qty)+'，当前库存 '+fmt(stockOf(DB,id))+' '+it.unit;
   $('inQty').value=''; $('inNote').value='';
   renderAll();
 }
@@ -1017,7 +1149,7 @@ $('nAdd').addEventListener('click', function(){
   if(!hasPerm('addItem')) return alert('无权限新增物料');
   $('nErr').textContent=''; $('nOk').textContent='';
   var name=$('nName').value.trim();
-  if(!name) return $('nErr').textContent='品名必填';
+  if(!name||!$('nUnit').value.trim()||!$('nLoc').value.trim()) return $('nErr').textContent='请填写品名、单位和库位';
   var open=num($('nOpen').value)||0;
   var model=$('nModel').value.trim();
   var it={id:++DB.seq.item, loc:$('nLoc').value.trim(), brand:$('nBrand').value.trim(), name:name, unit:$('nUnit').value.trim(), min:num($('nMin').value)||'', opening:0, model:model};
@@ -1025,7 +1157,7 @@ $('nAdd').addEventListener('click', function(){
   if(open>0) DB.txs.push({id:++DB.seq.tx, itemId:it.id, type:'in', qty:open, delta:null,
     date:today(), period:'', col:'当前添加(新建)', note:'新增物料当前添加数量（管理员直登记）'+(model?' (型号 '+model+')':''),
     submittedBy:CURRENT.username, approvedBy:CURRENT.username, by:CURRENT.display });
-  if(model){ var ex=(DB.models||[]).find(function(m2){return m2.code===model;}); if(!ex) DB.models.push({code:model,name:model,note:'手动新增'}); }
+  if(model){ DB.models=DB.models||[]; var ex=DB.models.find(function(m2){return m2.code===model;}); if(!ex) DB.models.push({code:model,name:model,note:'手动新增'}); }
   save(); $('nOk').textContent='✔ 已添加：'+itemLabel(it)+(open>0?'，并入库 '+open:'');
   ['nLoc','nBrand','nName','nUnit','nMin','nModel'].forEach(function(x){ $(x).value=''; }); $('nOpen').value='0';
   renderAll();
@@ -1248,7 +1380,7 @@ function importItemsSheet(ws, intoDB, opts){
         var id=(intoDB.seq.item=Math.max(intoDB.seq.item||0,intoDB.items.length)) + 1;
         var item={id:id, loc:loc, brand:brand, name:name, unit:unit, min:min, opening:open||0, model:model};
         intoDB.items.push(item);
-        if(model){var ex=(intoDB.models||[]).find(function(x){return x.code===model;});if(!ex) intoDB.models.push({code:model,name:model,note:'从物料导入'});}
+        if(model){intoDB.models=intoDB.models||[];var ex=intoDB.models.find(function(x){return x.code===model;});if(!ex) intoDB.models.push({code:model,name:model,note:'从物料导入'});}
         if(open){
           intoDB.txs.push({id:++intoDB.seq.tx,itemId:id,type:'in',qty:open,delta:null,date:today(),period:'',col:'当前添加(导入)',note:'Excel导入当前添加 '+open+(model?' (型号 '+model+')':''),submittedBy:CURRENT&&CURRENT.username||'',approvedBy:'',by:CURRENT&&CURRENT.display||''});
         }
@@ -1568,7 +1700,7 @@ function renderAll(){
   renderDash(); renderStats(); renderStock(); renderRecent(); renderFlow(); renderReport(); renderBase();
   fillSel($('floc'),locs(),true); fillSel($('fbrand'),brands(),true); fillSel($('bLoc'),locs(),true);
   fillSel($('cLoc'),locs(),true);
-  fillItemSelect($('inItem'),''); fillItemSelect($('outItem'),'');
+  fillItemSelect($('outItem'),'');
   showInfo('in'); showInfo('out'); renderCount();
   renderUsers();
 }
@@ -1578,7 +1710,7 @@ $('fclear').addEventListener('click', function(){
   $('fq').value='';$('floc').value='';$('fbrand').value='';$('flow_').checked=false;$('fzero').checked=false;
   renderStock();
 });
-$('inItem').addEventListener('focus', function(){ var v=this.value; fillItemSelect(this,''); this.value=v; showInfo('in'); });
+
 $('outItem').addEventListener('focus', function(){ var v=this.value; fillItemSelect(this,''); this.value=v; showInfo('out'); });
 
 $('inDate').value=today(); $('outDate').value=today(); $('cDate').value=today();

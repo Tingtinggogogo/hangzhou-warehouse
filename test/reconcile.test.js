@@ -1,0 +1,30 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {reviewDocument}=require('../warehouse-documents');
+const {fixture}=require('./fixtures/warehouse');
+const {randomUUID}=require('node:crypto');
+test('explicit variant selection and confirmed quote difference, keep prior facts',()=>{
+ const row={source_line:'1',name:'Cable',model:'A',color:'red',quoted_quantity:9,unit:'卷',received_quantity:7,received_unit:'卷',received_date:'2026-01-01',arrival_confirmed:true,uncertain_fields:[]};
+ const items=[1,2].map(id=>({id,model:'A',name:'Cable',unit:'卷',loc:'L'+id,opening:1}));
+ const run=patch=>reviewDocument({document_type:'quotation',lines:[{...row,...patch}]},{items,txs:[]},0,'2026-01-01').lines[0];
+ assert.ok(run({}).issues.includes('choose_item'));
+ assert.ok(run({item_id:1}).issues.includes('verify_variant'));
+ const verified={item_id:1,variant_confirmed:true};
+ assert.ok(run(verified).issues.includes('confirm_difference'));
+ assert.equal(run({...verified,difference_confirmed:true}).proposed_receipt.quantity,7);
+ assert.equal(run({...verified,received_quantity:9}).proposed_receipt.quantity,9);
+ assert.equal(run({...verified,received_quantity:9,received_unit:'个'}).proposed_receipt,null);
+ assert.equal(run({...verified,received_quantity:9,uncertain_fields:['color']}).proposed_receipt,null);
+});
+test('agent can suggest for owner, cannot resolve or post',async t=>{
+ const {call,auth,login}=await fixture(t);
+ const url='/api/v1/sites/HZ/receipts/suggestions',body={name:'示例'};
+ const headers=i=>({...auth[i],'Idempotency-Key':randomUUID()});
+ await call(url,headers(2),'POST',body,403);
+ const s=await call(url,headers(1),'POST',body,201);
+ await call(url+'/'+s.id,auth[0],'GET',undefined,404);
+ await call(url+'/'+s.id,auth[1],'POST',{item_id:1},403);
+ assert.equal((await call(url+'/'+s.id,auth[1])).status,'pending');
+ const data=await call('/api/data',await login('admin'));
+ assert.equal(data.data.items.length,1);assert.equal(data.data.txs.length,0);
+});

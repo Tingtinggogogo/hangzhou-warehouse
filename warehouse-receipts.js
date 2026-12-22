@@ -113,11 +113,14 @@ function show(res,d,user,token) {
 }
 
 function createReceipts({dataDir,authenticate,sessionUser,getSnapshot,db,revision,setMeta,atomic}) {
+  const suggest=require('./warehouse-suggestions').suggestions({db,atomic,getSnapshot,revision,row,fields,string});
   const secret=crypto.randomBytes(32);
   const config=path.join(dataDir,CONFIG_NAME);
+  const batches=require('./warehouse-batches').createBatches({config,authenticate,sessionUser,db,getSnapshot,
+    revision,atomic,setMeta,fields,row,json,html,escapeHtml,boundToken,clockDay});
   function protectPosted(next,prev) {
-    if (!exists(db())) return;
-    const posted=db().exec('SELECT tx_id FROM receipt_drafts WHERE tx_id IS NOT NULL')[0]?.values||[];
+    const posted=batches.postedIds();
+    if(exists(db()))posted.push(...(db().exec('SELECT tx_id FROM receipt_drafts WHERE tx_id IS NOT NULL')[0]?.values||[]));
     const before=new Map(prev.txs.map(t=>[t.id,t])), after=new Map(next.txs.map(t=>[t.id,t]));
     const oldUnits=new Map(prev.items.map(i=>[i.id,i.unit])), newUnits=new Map(next.items.map(i=>[i.id,i.unit]));
     for (const [id] of posted) {
@@ -191,6 +194,26 @@ function createReceipts({dataDir,authenticate,sessionUser,getSnapshot,db,revisio
     };
     const page=pathname.startsWith('/approve/');
     try {
+      if(pathname.startsWith('/approve/receipts/batches/')||pathname.startsWith('/api/v1/sites/HZ/receipts/batches'))
+        return await batches.handle(req,res,pathname,send);
+      const sg=/^\/api\/item-suggestions(?:\/([a-f0-9-]{36}))?$/.exec(pathname);
+      if(sg){
+        if(req.headers.authorization||req.url.includes('?'))fail(403,'forbidden','请用本人会话');
+        if(req.method!=='GET'&&req.headers.origin!==(process.env.PUBLIC_ORIGIN||'http://'+req.headers.host))
+          fail(403,'origin_required','来源验证失败');
+        const body=req.method==='GET'?null:await json(req);
+        const user=sessionUser(req);
+        if(!user||!['admin','operator'].includes(user.role))fail(401,'session_required','请登录');
+        return send(...suggest({id:sg[1],user,method:req.method,body,key:req.headers['idempotency-key']}));
+      }
+      const proposal=/^\/api\/v1\/sites\/HZ\/receipts\/suggestions(?:\/([a-f0-9-]{36}))?$/.exec(pathname);
+      if(proposal){
+        if(req.url.includes('?'))fail(400,'invalid_parameter','Unexpected query');
+        const body=req.method==='GET'?null:await json(req);
+        const c=authenticate(req);
+        if(!c.site_ids.includes(SITE)||!c.scopes.includes('receipt:draft'))fail(403,'forbidden','Draft scope required');
+        return send(...suggest({id:proposal[1],user:{id:c.user_id},agent:true,method:req.method,body,key:req.headers['idempotency-key']}));
+      }
       const doc=/^\/api\/v1\/sites\/([A-Za-z0-9_-]+)\/receipts\/document-preview$/.exec(pathname);
       if (doc) {
         if (req.method!=='POST') fail(405,'method_not_allowed','Use POST');
@@ -233,6 +256,7 @@ function createReceipts({dataDir,authenticate,sessionUser,getSnapshot,db,revisio
         const receipt=parse(b), hash=digest(JSON.stringify(receipt));
         const prior=fetchDraft('actor=? AND idem=?',[actor,digest(key)]);
         if (prior) {
+          if (credential.token_sha256!==prior.credential) fail(403,'draft_revoked','Use original credential');
           if (hash!==prior.hash) fail(409,'idempotency_conflict','Key already used with different fields');
           return send(200,view(prior.d));
         }

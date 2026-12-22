@@ -1,8 +1,8 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Hangzhou warehouse document preview and receipt drafts",
-    "version": "1.1.0-draft",
+    "title": "Hangzhou warehouse receipt review, batches and suggestions",
+    "version": "1.2.0",
     "description": "Upload to a vision-capable host. Call previewReceiptDocument with extracted lines, never file bytes. Preview is read-only. Draft creation is separate. Human confirmation stays outside the agent."
   },
   "servers": [
@@ -413,10 +413,15 @@
                 "ordered_quantity",
                 "delivered_quantity",
                 "received_quantity",
-                "row"
+                "row",
+                "supplier_sku",
+                "color",
+                "size",
+                "packaging",
+                "quoted_quantity"
               ]
             },
-            "maxItems": 12,
+            "maxItems": 17,
             "description": "Mark unreadable or conflicting fields. Use row if the whole line is uncertain. [] only if clear."
           },
           "item_id": {
@@ -430,6 +435,53 @@
           "arrival_confirmed": {
             "type": "boolean",
             "description": "Only true after explicit user confirmation of actual receipt for this line."
+          },
+          "supplier_sku": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "size": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "packaging": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "quoted_quantity": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Quotation only. Never assume a purchase or receipt."
+          },
+          "variant_confirmed": {
+            "type": "boolean",
+            "description": "The person explicitly selected the catalog ID and verified color, size and packaging."
+          },
+          "difference_confirmed": {
+            "type": "boolean",
+            "description": "The person explicitly checked the difference in amount."
           }
         },
         "required": [
@@ -447,7 +499,8 @@
               "photo",
               "purchase_order",
               "delivery_note",
-              "other"
+              "other",
+              "quotation"
             ]
           },
           "lines": {
@@ -462,6 +515,21 @@
         "required": [
           "document_type",
           "lines"
+        ],
+        "examples": [
+          {
+            "document_type": "quotation",
+            "lines": [
+              {
+                "source_line": "P1-L1",
+                "name": "Test",
+                "color": "red",
+                "unit": "pack",
+                "quoted_quantity": 7,
+                "uncertain_fields": []
+              }
+            ]
+          }
         ]
       },
       "CatalogChoice": {
@@ -628,6 +696,321 @@
           "ready_for_draft",
           "needs_review",
           "lines"
+        ]
+      },
+      "BatchInput": {
+        "type": "object",
+        "properties": {
+          "document_type": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "purchase_order",
+              "delivery_note",
+              "other",
+              "quotation"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceLine"
+            },
+            "minItems": 1,
+            "maxItems": 50
+          },
+          "source": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,96}$",
+            "description": "Stable opaque source reference, no personal data. Reuse for retries."
+          },
+          "delivery": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,96}$",
+            "description": "Unique within this source for one actual delivery. Never regenerate to bypass duplicate detection."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "document_type",
+          "lines",
+          "source",
+          "delivery"
+        ]
+      },
+      "BatchEdit": {
+        "type": "object",
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceLine"
+            },
+            "minItems": 0,
+            "maxItems": 50,
+            "description": "Full replacements for pending lines only. Empty array rechecks pending lines."
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "expected_version",
+          "lines"
+        ]
+      },
+      "BatchLine": {
+        "type": "object",
+        "properties": {
+          "source_line": {
+            "type": "string"
+          },
+          "extracted": {
+            "$ref": "#/components/schemas/SourceLine"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogChoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidate_count": {
+            "type": "integer"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogChoice"
+            },
+            "maxItems": 5
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready_for_draft",
+              "needs_review"
+            ]
+          },
+          "proposed_receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Receipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "transaction_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "source_line",
+          "extracted",
+          "item",
+          "candidate_count",
+          "candidates",
+          "issues",
+          "warnings",
+          "status",
+          "proposed_receipt",
+          "transaction_id"
+        ]
+      },
+      "Batch": {
+        "type": "object",
+        "properties": {
+          "batch_id": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string"
+          },
+          "document_type": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "partial",
+              "completed",
+              "cancelled"
+            ]
+          },
+          "ready": {
+            "type": "integer"
+          },
+          "remaining": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "revision": {
+            "type": "integer"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "approval_url": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchLine"
+            }
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "batch_id",
+          "site_id",
+          "document_type",
+          "status",
+          "ready",
+          "remaining",
+          "version",
+          "revision",
+          "expired",
+          "stale",
+          "expires_at",
+          "approval_url",
+          "lines"
+        ]
+      },
+      "SuggestionInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 24,
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name"
+        ]
+      },
+      "Suggestion": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "brand": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 24,
+            "minLength": 1
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "returned",
+              "linked"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "item_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "status",
+          "created_at",
+          "item_id"
+        ]
+      },
+      "BatchCancel": {
+        "type": "object",
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "expected_version"
         ]
       }
     }
@@ -932,6 +1315,380 @@
           },
           "default": {
             "description": "Check source references, field names, access and size.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{site_id}/receipts/batches": {
+      "post": {
+        "operationId": "prepareReceiptBatch",
+        "summary": "Prepare a checked delivery list for the person to review. Never submit on their behalf.",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "description": "Authorized pilot site code; only HZ is implemented.",
+            "schema": {
+              "type": "string",
+              "const": "HZ"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{16,128}$"
+            },
+            "description": "Generate once per business request and reuse across retries."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current record. A batch line is posted only if transaction_id is present.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Check identity, source, version, request size and key. On a conflict review the original record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Current record. A batch line is posted only if transaction_id is present.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{site_id}/receipts/batches/{id}": {
+      "get": {
+        "operationId": "getReceiptBatch",
+        "summary": "Read pending rows and posted transaction IDs",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "description": "Authorized pilot site code; only HZ is implemented.",
+            "schema": {
+              "type": "string",
+              "const": "HZ"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current record. A batch line is posted only if transaction_id is present.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Check identity, source, version, request size and key. On a conflict review the original record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateReceiptBatch",
+        "summary": "Correct or recheck pending rows without posting",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "description": "Authorized pilot site code; only HZ is implemented.",
+            "schema": {
+              "type": "string",
+              "const": "HZ"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{16,128}$"
+            },
+            "description": "Generate once per business request and reuse across retries."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current record. A batch line is posted only if transaction_id is present.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Check identity, source, version, request size and key. On a conflict review the original record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchEdit"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{site_id}/receipts/batches/{id}/cancel": {
+      "post": {
+        "operationId": "cancelReceiptBatch",
+        "summary": "Cancel the pending portion only when requested",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "description": "Authorized pilot site code; only HZ is implemented.",
+            "schema": {
+              "type": "string",
+              "const": "HZ"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{16,128}$"
+            },
+            "description": "Generate once per business request and reuse across retries."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current record. A batch line is posted only if transaction_id is present.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Batch"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Check identity, source, version, request size and key. On a conflict review the original record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchCancel"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{site_id}/receipts/suggestions": {
+      "post": {
+        "operationId": "suggestWarehouseItem",
+        "summary": "Send a new item proposal to an administrator without changing inventory",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "description": "Authorized pilot site code; only HZ is implemented.",
+            "schema": {
+              "type": "string",
+              "const": "HZ"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]{16,128}$"
+            },
+            "description": "Generate once per business request and reuse across retries."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current record. A batch line is posted only if transaction_id is present.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suggestion"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Check identity, source, version, request size and key. On a conflict review the original record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Current record. A batch line is posted only if transaction_id is present.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suggestion"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestionInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sites/{site_id}/receipts/suggestions/{id}": {
+      "get": {
+        "operationId": "getWarehouseSuggestion",
+        "summary": "Check status of a personal suggestion",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "path",
+            "required": true,
+            "description": "Authorized pilot site code; only HZ is implemented.",
+            "schema": {
+              "type": "string",
+              "const": "HZ"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current record. A batch line is posted only if transaction_id is present.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suggestion"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Check identity, source, version, request size and key. On a conflict review the original record.",
             "content": {
               "application/json": {
                 "schema": {

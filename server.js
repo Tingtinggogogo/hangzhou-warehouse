@@ -132,9 +132,19 @@ function sendJSON(res, code, obj) { cors(res); res.writeHead(code, { 'Content-Ty
 async function main() {
   SQL = await initSqlJs({ locateFile: f => path.join(__dirname, 'node_modules', 'sql.js', 'dist', f) });
   if (fs.existsSync(DB_FILE)) {
-    db2 = new SQL.Database(fs.readFileSync(DB_FILE));
+    const before=fs.readFileSync(DB_FILE);
+    db2 = new SQL.Database(before);
+    if (db2.exec('PRAGMA quick_check')[0]?.values[0][0]!=='ok') throw Error('数据库自检失败');
+    const backup=path.join(DIR,'pre-portal-v1.db');
+    if(!fs.existsSync(backup)){
+      const temp=backup+'.'+crypto.randomUUID()+'.tmp';
+      fs.writeFileSync(temp,before,{mode:0o600,flag:'wx',flush:true});
+      if(!fs.readFileSync(temp).equals(before)) throw Error('升级前备份校验失败');
+      fs.renameSync(temp,backup);
+    }
     db2.run(SCHEMA);
   } else {
+    if(process.env.NODE_ENV==='production') throw Error('生产环境缺少原始数据库');
     db2 = new SQL.Database();
     db2.run(SCHEMA);
     if (fs.existsSync(JSON_FALLBACK)) {   /* 首次启动：从 data.json 导入建库 */
@@ -158,13 +168,13 @@ async function main() {
   const server = http.createServer((req, res) => {
     let p = '';
     try { p = new URL(req.url, 'http://x').pathname; } catch (e) { p = '/'; }
-    if (p.startsWith('/approve/receipts/') || /^\/api\/v1\/sites\/[^/]+\/receipts(?:\/|$)/.test(p))
+    if (p==='/api/item-suggestions' || p.startsWith('/api/item-suggestions/') || p.startsWith('/approve/receipts/') || /^\/api\/v1\/sites\/[^/]+\/receipts(?:\/|$)/.test(p))
       return receipts.handle(req,res,p);
     // Agent endpoints are isolated from cookie-authenticated legacy routes.
     if (p === '/api/v1' || p.startsWith('/api/v1/')) return readApi(req, res);
     if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); return res.end(); }
 
-    if (p === '/healthz') return sendJSON(res, 200, {ok:true});
+    if (p === '/healthz') return sendJSON(res, 200, {ok:true,release:'portal-intake-1'});
     if (p.startsWith('/api/')) {
       return api(req, res, p);
     }
@@ -264,6 +274,8 @@ function validateWrite(d, previous, user) {
     const ids=new Set();
     for(const row of rows){if(!row || !Number.isSafeInteger(row.id) || row.id<1 || ids.has(row.id))throw new Error('重复或无效编号');ids.add(row.id);}
   }
+  const priorIds=new Set(previous.items.map(i=>i.id));
+  for(const i of d.items)if(!priorIds.has(i.id)&&[i.name,i.unit,i.loc].some(x=>typeof x!=='string'||!x.trim()))throw Error('新增物料须有品名、单位和库位');
   const itemIds=new Set(d.items.map(i=>i.id));
   for(const t of d.txs) {
     if(!itemIds.has(t.itemId) || !['in','out','adjust'].includes(t.type))throw new Error('流水引用错误');
@@ -338,8 +350,9 @@ async function api(req,res,p) {
       const j=await bodyJSON(req);
       if(j.rev !== REV)return sendJSON(res,409,{error:'其他人已保存，请刷新后重试',rev:REV});
       const previous=exposedData();
-      if (!sessionUser(req)) return sendJSON(res,401,{error:'请重新登录'});
-      try {validateWrite(j.data,previous,user);receipts.protectPosted(j.data,previous);}catch(e){return sendJSON(res,403,{error:e.message});}
+      const active=sessionUser(req);
+      if (!active) return sendJSON(res,401,{error:'请重新登录'});
+      try {validateWrite(j.data,previous,active);receipts.protectPosted(j.data,previous);}catch(e){return sendJSON(res,403,{error:e.message});}
       const credentials=JSON.parse(getMeta('users'));j.data.users=credentials;
       atomic(()=>writeAll(j.data),true);
       return sendJSON(res,200,{ok:true,rev:REV});

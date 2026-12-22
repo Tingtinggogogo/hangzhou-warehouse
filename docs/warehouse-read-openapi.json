@@ -3,7 +3,7 @@
   "info": {
     "title": "Warehouse Read API",
     "version": "1.0.0-draft",
-    "description": "Pilot, read-only, model- and platform-neutral. Not deployed. All operations require an actor-bound read credential. This document deliberately excludes any write or approval operation. Only approved test data until enterprise hosting and identity are cleared."
+    "description": "Pilot, read-only, model- and platform-neutral. Disabled by default. All operations require an actor-bound read credential. This document deliberately excludes any write or approval operation. Only approved test data until enterprise hosting and identity are cleared."
   },
   "servers": [
     {

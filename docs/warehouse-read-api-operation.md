@@ -1,6 +1,6 @@
 # Warehouse Read API — pilot operation notes
 
-Status: branch development, not production approval. This guide covers read access only. See warehouse-receipts.md for separate opt-in drafts and human confirmation. No raw data export or AI-host connection.
+Status: opt-in pilot with user-bound permissions. This guide covers read access only. See warehouse-receipts.md for separate opt-in drafts and human confirmation. No raw data export or AI-host connection.
 
 ## Enable only in an approved isolated environment
 
