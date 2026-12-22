@@ -1,0 +1,35 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {fixture}=require('./fixtures/warehouse');
+const {randomUUID}=require('node:crypto');
+const {readFileSync}=require('node:fs');
+const source=readFileSync(require.resolve('../public/index.html'),'utf8');
+test('match by id or keyword across 31 items, never auto-select a name',()=>{
+  const fn=source.slice(source.indexOf('function intakeChoices('),source.indexOf('function selectIntake('));
+  const choices=new Function(fn+';return intakeChoices;')();
+  const items=Array.from({length:31},(_,i)=>({id:i+1,name:'电线',model:'CAT-'+i,loc:'A',unit:'卷'}));
+  assert.equal(choices(items,'电线','').length,30);
+  assert.equal(choices(items,'cat-30','')[0].id,31);
+  assert.equal(choices(items,'电线','31')[0].id,31);
+  assert.equal(choices(items,'cat-30','1').length,0);
+  assert.match(source,/function searchIntake\(\)\s*\{\s*clearIntake\(\)/);
+  assert.match(source,/await save\(\)[\s\S]{0,350}入库成功/);
+});
+test('suggestions are private, replay-safe, admin handles without posting',async t=>{
+ const {call,login}=await fixture(t,31),op=await login('operator'),admin=await login('admin');
+ const path='/api/item-suggestions',data=await call('/api/data',op);
+ const s={name:'线缆',model:'XY',unit:'卷',location:'A1'},key=randomUUID();
+ await call(path,{},'GET',undefined,401);
+ const h={...op,'Idempotency-Key':key};
+ const a=await call(path,h,'POST',s,201);
+ assert.equal((await call(path,h,'POST',s)).id,a.id);
+ await call(path,h,'POST',{...s,name:'x'},409);
+ const url=path+'/'+a.id,change={item_id:31,expected_revision:data.rev};
+ await call(url,op,'POST',change,403);
+ await call(url,admin,'POST',{...change,expected_revision:0},409);
+ assert.equal((await call(url,admin,'POST',change)).status,'linked');
+ assert.equal((await call(path,op)).suggestions[0].item_id,31);
+ assert.deepEqual(await call('/api/data',admin),data);
+ const mine=await call(path,{...admin,'Idempotency-Key':randomUUID()},'POST',s,201);
+ await call(path+'/'+mine.id,op,'GET',undefined,404);
+});

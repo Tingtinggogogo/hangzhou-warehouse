@@ -9,3 +9,20 @@ token.txt
 .env
 .env.*
 !.env.example
+
+# Agent credential configuration must remain server-private.
+agent-read-credentials.json
+dist/
+build/
+coverage/
+*.log
+*.tmp
+*.swp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.zip
+*.pdf
+*.pem
+*.key

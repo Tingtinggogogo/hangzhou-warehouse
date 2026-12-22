@@ -22,3 +22,22 @@ test('authentication, permissions, concurrency, private files and durable writes
   await stop();await start();assert.equal((await req('/api/data','GET',null,admin)).status,401);current=await(await req('/api/data','GET',null,await login('admin'))).json();assert.equal(current.data.txs[0].qty,3);
  }finally{await stop();fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('upgrade preserves a verified private copy and old records', async t=>{
+  const fx=await require('./fixtures/warehouse').fixture(t);
+  const {dir,start,call,login}=fx;
+  const file=path.join(dir,'warehouse.db'), bytes=fs.readFileSync(file);
+  const before=await call('/api/data',await login('admin'));
+  await start();
+  const backup=path.join(dir,'pre-portal-v1.db');
+  assert.ok(fs.readFileSync(backup).equals(bytes));
+  assert.equal(fs.statSync(backup).mode&0o077,0);
+  assert.deepEqual(await call('/api/data',await login('admin')),before);
+  const op=await login('operator');
+  for(const field of ['items','models']){
+    const bad=structuredClone(before);
+    bad.data[field].push(field==='items'?{...bad.data.items[0],id:2}:{code:'new'});
+    await call('/api/data',op,'PUT',bad,403);
+  }
+  assert.equal((await fetch(fx.origin+'/pre-portal-v1.db')).status,404);
+});
