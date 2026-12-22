@@ -33,3 +33,17 @@ test('suggestions are private, replay-safe, admin handles without posting',async
  const mine=await call(path,{...admin,'Idempotency-Key':randomUUID()},'POST',s,201);
  await call(path+'/'+mine.id,op,'GET',undefined,404);
 });
+test('spreadsheet item quantities counted once, distinct IDs and models, no ambiguous posting',()=>{
+ const importers=source.slice(source.indexOf('function normKey('),source.indexOf('function renderImportPreview('));
+ const db={items:[{id:5,name:'other'}],seq:{item:5,tx:0},txs:[],models:[]};
+ const {importItemsSheet,importFlowSheet}=new Function('DB','window','CURRENT','TYPE_TXT','today','num','sheetRows',importers+';return {importItemsSheet,importFlowSheet}')(db,{}, {username:'demo',role:'admin'},{in:'入库'},()=> '2026-12-01',n=>n==null?null:Number(n),x=>x);
+ const input=[['位置','品牌','品名','物料型号','单位','当前添加数量'],['A','Demo','线材','A1','卷',5],['A','Demo','线材','A2','卷',2],['B','Demo','线材','A2','卷',0]];
+ assert.equal(importItemsSheet(input,db).ok,3);
+ assert.equal(db.items[1].opening+db.txs[0].qty,5);
+ assert.deepEqual(db.items.map(x=>x.id),[5,6,7,8]);
+ assert.equal(db.models.length,2);
+ const head=['位置','品牌','品名','物料型号','单位','数量','类型'];
+ assert.equal(importFlowSheet([head,['A','Demo','线材','','卷',1,'入库']],db).fail,1);
+ assert.equal(importFlowSheet([head,['A','Demo','线材','A2','卷',1,'入库']],db).ok,1);
+ assert.equal(db.txs.at(-1).itemId,7);
+});

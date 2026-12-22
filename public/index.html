@@ -1348,24 +1348,27 @@ function importItemsSheet(ws, intoDB, opts){
     for(var i=0;i<keyList.length;i++){ var k=normKey(keyList[i]); if(idx[k]!==undefined) return row[idx[k]]; }
     return undefined;
   }
+  intoDB.seq.item=intoDB.items.reduce((n,i)=>Math.max(n,i.id),Number(intoDB.seq.item||0));
   var dupAction = window.confirmImportMode || (opts.dupMode||'skip'); // 'skip'|'overwrite'|window-confirmed
 
   var ok=0, fail=0, errors=[], items=[], updated=0;
   for(var r=1;r<aoa.length;r++){
     var row=aoa[r]; if(!row || row.every(function(c){ return c===''||c===null; })) continue;
     try{
-      var name=String(cell(row,['品名*','品名','名称','物料名称'])).trim();
-      var unit=String(cell(row,['单位*','单位'])).trim();
-      var loc =String(cell(row,['位置*','位置','货架/格子','货位'])).trim();
+      var name=String(cell(row,['品名*','品名','名称','物料名称'])??'').trim();
+      var unit=String(cell(row,['单位*','单位'])??'').trim();
+      var loc =String(cell(row,['位置*','位置','货架/格子','货位'])??'').trim();
       if(!name) throw new Error('第'+(r+1)+'行：品名为空');
       if(!unit) throw new Error('第'+(r+1)+'行：单位为空');
-      if(!loc)  loc ='(未分区)';
-      var brand=String(cell(row,['品牌','厂家'])).trim();
-      var model=String(cell(row,['物料型号','型号','model'])).trim();
+      if(!loc) throw new Error('第'+(r+1)+'行：位置为空');
+      var brand=String(cell(row,['品牌','厂家'])??'').trim();
+      var model=String(cell(row,['物料型号','型号','model'])??'').trim();
       var min=num(cell(row,['最低库存(数字)','最低库存','min']));
       var open=num(cell(row,['当前添加数量(数字)','当前添加数量','期初数量(数字)','期初数量','期初','opening']));
 
-      // Find existing by [loc,brand,name,unit]
+      if(open!==null && (!Number.isFinite(open)||open<0))throw new Error('第'+(r+1)+'行：添加数量无效');
+      if(/^示例品名$/.test(name))continue;
+      if(CURRENT?.role!=='admin')throw new Error('第'+(r+1)+'行：仅管理员可导入物料档案');
       var ext = intoDB.items.find(function(it){
         return (it.loc||'')===loc && (it.brand||'')===brand && (it.model||'')===model && it.name===name && it.unit===unit;
       });
@@ -1377,8 +1380,8 @@ function importItemsSheet(ws, intoDB, opts){
         }
         updated++;
       }else{
-        var id=(intoDB.seq.item=Math.max(intoDB.seq.item||0,intoDB.items.length)) + 1;
-        var item={id:id, loc:loc, brand:brand, name:name, unit:unit, min:min, opening:open||0, model:model};
+        var id=++intoDB.seq.item;
+        var item={id:id, loc:loc, brand:brand, name:name, unit:unit, min:min, opening:0, model:model};
         intoDB.items.push(item);
         if(model){intoDB.models=intoDB.models||[];var ex=intoDB.models.find(function(x){return x.code===model;});if(!ex) intoDB.models.push({code:model,name:model,note:'从物料导入'});}
         if(open){
@@ -1403,19 +1406,15 @@ function importFlowSheet(ws, intoDB, opts){
   }
   var ok=0,fail=0,errors=[],skipped=[],items=[];
 
-  // try to match item flexibly: full tuple (loc,brand,name,unit) > (name,unit) > name only
   function findItem(row){
-    var name=String(cell(row,['品名*','品名','名称','物料名称'])).trim();
-    var unit=String(cell(row,['单位*','单位'])).trim();
-    var loc=String(cell(row,['位置*','位置'])).trim();
-    var brand=String(cell(row,['品牌'])).trim();
-    var exact=DB.items.find(function(it){
-      return it.name===name && it.unit===unit && (it.loc||'')===loc && (it.brand||'')===brand; });
-    if(exact) return exact;
-    var nu=DB.items.find(function(it){ return it.name===name && it.unit===unit; });
-    if(nu) return nu;
-    var nb=DB.items.find(function(it){ return it.name===name; });
-    return nb || null;
+    const field=keys=>String(cell(row,keys)??'').trim();
+    const name=field(['品名*','品名','名称','物料名称']);
+    if(!name)throw Error('第'+(r+1)+'行：品名为空');
+    if(/^示例品名$/.test(name))return {name};
+    const filters={unit:field(['单位*','单位']),loc:field(['位置*','位置']),brand:field(['品牌']),model:field(['物料型号','型号','model'])};
+    const matches=intoDB.items.filter(it=>it.name===name&&Object.entries(filters).every(([k,v])=>!v||it[k]===v));
+    if(matches.length!==1)throw Error('第'+(r+1)+'行：请核对品名、型号、库位和单位，未建档请先联系管理员');
+    return matches[0];
   }
 
   for(var r=1;r<aoa.length;r++){
@@ -1434,25 +1433,14 @@ function importFlowSheet(ws, intoDB, opts){
       if(!typeKey) throw new Error('第'+(r+1)+'行：类型必须是「入库/出库/盘点调整」之一');
       var it=findItem(row);
       // ignore placeholder "示例" rows
-      if(it && /示例/.test(it.name||'')){
+      if(it && /^示例品名$/.test(it.name||'')){
         skipped.push('第'+(r+1)+'行（示例被跳过）'); continue;
       }
       var qty=num(cell(row,['数量*','数量','qty']));
       var delta=num(cell(row,['盘点差额(选填)','delta']));
       var by=String(cell(row,['经手人','经手人/申请人','申请人','by'])||'').trim()||(CURRENT&&CURRENT.display||'');
       var note=String(cell(row,['备注','来源/备注','note'])||'').trim();
-      if(!it){
-        // create a new item from this row if possible
-        var nm=String(cell(row,['品名*','品名','名称'])).trim();
-        var un=String(cell(row,['单位*','单位'])).trim();
-        var lc=String(cell(row,['位置*','位置','货架/格子','货位'])).trim()||'(未分区)';
-        var br=String(cell(row,['品牌'])||'').trim();
-        if(nm && un){
-          var id=(intoDB.seq.item=Math.max(intoDB.seq.item||0,intoDB.items.length))+1;
-          intoDB.items.push({id:id,loc:lc,brand:br,name:nm,unit:un,min:null,opening:0,model:ml||""});
-          it=intoDB.items.find(function(x){return x.id===id;});
-        }else throw new Error('第'+(r+1)+'行：找不到物料且缺少建档字段');
-      }
+      if(typeKey!=='adjust'&&(!Number.isFinite(qty)||qty<=0))throw Error('第'+(r+1)+'行：数量无效');
       if(typeKey==='out'){
         var st=stockOf(intoDB,it.id);
         if((qty||0)>st && !opts.allowOverDraw) throw new Error('第'+(r+1)+'行：当前库存仅 '+fmt(st)+' < 出库 '+fmt(qty));
@@ -1470,9 +1458,9 @@ function importFlowSheet(ws, intoDB, opts){
 function renderImportPreview(itemsSheet, flowSheet, wb){
   var html='';
   html+= '<table class="tbl" style="font-size:12px"><thead><tr><th colspan="6">导入预览（未确认时不会写入）</th></tr>'+
-         '<tr><th>位置</th><th>品牌</th><th>品名</th><th>单位</th><th>期初</th><th>状态</th></tr></thead><tbody>';
+         '<tr><th>位置</th><th>品牌</th><th>品名</th><th>单位</th><th>添加数量</th><th>状态</th></tr></thead><tbody>';
   itemsSheet.items.forEach(function(it){
-    html+='<tr><td>'+esc(it.loc)+'</td><td>'+esc(it.brand)+'</td><td>'+esc(it.name)+'</td><td>'+esc(it.unit)+'</td><td class="num">'+fmt(it.open)+'</td><td>'+esc(it.action==='new'?'<span class="badge b-pend">新建</span>':'<span class="badge b-app">已存在</span>')+'</td></tr>';
+    html+='<tr><td>'+esc(it.loc)+'</td><td>'+esc(it.brand)+'</td><td>'+esc(it.name)+'</td><td>'+esc(it.unit)+'</td><td class="num">'+fmt(it.open)+'</td><td>'+'待核对'+'</td></tr>';
   });
   html+='</tbody></table>';
   if(flowSheet.rows){
@@ -1498,14 +1486,16 @@ function renderImportPreview(itemsSheet, flowSheet, wb){
   $('impPreview')._parsedFlowCount =flowSheet.count;
 
   $('impCancel').onclick=function(){ $('impPreview').style.display='none'; $('impFile').value=''; };
-  $('impConfirm').onclick=function(){
+  $('impConfirm').onclick=async function(){
+    if(NET.busy||failedSave)return alert('请先等待保存或刷新页面核实流水');
+    this.disabled=true;
     var mode=$('impDupMode')?$('impDupMode').value:'skip';
-    var itemS=findSheetByName(wb,['物料档案','物品','物料','items']) || wb.Sheets[Object.keys(wb.Sheets)[0]];
-    var flowS=findSheetByName(wb,['出入库流水','流水','交易','txs']) || (Object.keys(wb.Sheets).length>1?wb.Sheets[Object.keys(wb.Sheets)[1]]:null);
-    var r1 = itemS ? importItemsSheet(itemS, DB, {dupMode:mode}) : {ok:0,fail:0,errors:['未找到物料工作表']};
-    var r2 = flowS ? importFlowSheet (flowS, DB, {allowOverDraw:false}) : {ok:0,fail:0,errors:['未找到流水工作表']};
-    save();
-    var msg='导入完成\n物料：成功 '+r1.ok+'，失败 '+r1.fail+'\n流水：成功 '+r2.ok+'，失败 '+r2.fail;
+    var itemS=itemsSheet.rows, flowS=flowSheet.rows;
+    if(!itemS&&!flowS){this.disabled=false;return alert('未找到物料或流水工作表，请检查表头');}
+    var r1 = itemS ? importItemsSheet(itemS, DB, {dupMode:mode}) : {ok:0,fail:0,errors:[]};
+    var r2 = flowS ? importFlowSheet (flowS, DB, {allowOverDraw:false}) : {ok:0,fail:0,errors:[]};
+    if((r1.ok||r2.ok)&&!await save())return;
+    var msg='导入处理结果\n物料：成功 '+r1.ok+'，失败 '+r1.fail+'\n流水：成功 '+r2.ok+'，失败 '+r2.fail;
     if(r1.errors.length) msg+='\n【物料错误】\n'+r1.errors.slice(0,10).join('\n');
     if(r2.errors.length) msg+='\n【流水错误】\n'+r2.errors.slice(0,10).join('\n');
     alert(msg);
@@ -1517,10 +1507,16 @@ function renderImportPreview(itemsSheet, flowSheet, wb){
 
 $('impFile').addEventListener('change', function(e){
   var f=e.target.files[0]; if(!f) return;
+  $('impPreview').style.display='none';
   parseAnyFile(f, function(err, wb){
     if(err){ alert('读取文件失败：'+err.message); return; }
-    var itemS=findSheetByName(wb,['物料档案','物品','物料']);
-    var flowS=findSheetByName(wb,['出入库流水','流水']);
+    var itemS=findSheetByName(wb,['物料档案','物品','物料','items','物料档案(导入示例)']);
+    var flowS=findSheetByName(wb,['出入库流水','流水','交易','txs','出入库流水(导入示例)']);
+    if(!itemS&&!flowS&&wb.SheetNames.length===1){
+      const only=wb.Sheets[wb.SheetNames[0]],headers=sheetRows(only)[0]||[];
+      if(headers.some(h=>/^类型|^type$/i.test(String(h))))flowS=only;
+      else if(headers.some(h=>/品名|物料名称|名称/.test(String(h))))itemS=only;
+    }
     var r1=itemS? {rows:itemS,count:sheetRows(itemS).length-1}: {rows:null,count:0};
     var r2=flowS? {rows:flowS,count:sheetRows(flowS).length-1,validrows:[]}: {rows:null,count:0,validrows:[]};
     if(r1.rows){
