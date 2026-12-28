@@ -12,3 +12,8 @@
 !warehouse-documents.js
 !warehouse-batches.js
 !warehouse-suggestions.js
+!warehouse-portal.js
+**/*.db
+**/*.db-*
+**/agent-read-credentials.json*
+**/initial-credentials.json

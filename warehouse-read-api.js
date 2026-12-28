@@ -171,9 +171,16 @@ function summary(snapshot,inventory,items,range,revision) {
 
 const listKeys=['page','limit','expected_revision'];
 const itemKeys=['item_id','keyword','brand','model','location'];
-function createReadApi({dataDir,getUsers,getSnapshot,getRevision,now=Date.now}) {
+function createReadApi({dataDir,getUsers,getSnapshot,getRevision,portal,now=Date.now}) {
   const file=path.join(dataDir,CONFIG_NAME), buckets=new Map();
   function authenticate(req) {
+    const auth=req.headers.authorization || '';
+    if(portal){
+      const personal=/^Bearer (whp_[A-Za-z0-9_-]{43})$/i.exec(auth);
+      if(personal)return limit(portal.resolve(personal[1]));
+      if(!/^Bearer whr_[A-Za-z0-9_-]{43}$/.test(auth)||!fs.existsSync(file))
+        fail(401,'invalid_credential','Valid bearer credential required');
+    }
     const credentials=loadCredentials(file);
     const match=/^Bearer (whr_[A-Za-z0-9_-]{43})$/.exec(req.headers.authorization || '');
     if (!match || !TOKEN.test(match[1])) fail(401,'invalid_credential','Valid bearer credential required');
@@ -182,8 +189,11 @@ function createReadApi({dataDir,getUsers,getSnapshot,getRevision,now=Date.now}) 
     for (const c of credentials) if (crypto.timingSafeEqual(actual,Buffer.from(c.token_sha256,'hex'))) credential=c;
     if (!credential || Date.parse(credential.expires_at)<=now()) fail(401,'invalid_credential','Valid bearer credential required');
     const user=getUsers().find(u=>u.id===credential.user_id&&u.active!==false&&['admin','operator'].includes(u.role));
-    if (!user) fail(401,'invalid_credential','Valid bearer credential required');
+    if (!user || portal?.managed(credential.user_id)) fail(401,'invalid_credential','Valid bearer credential required');
     if (!credential.scopes.includes('warehouse:read')) fail(403,'forbidden','Read scope required');
+    return limit(credential);
+  }
+  function limit(credential) {
     // Each configured credential is capped at 60 requests per minute; edge limits still required before production.
     const window=Math.floor(now()/60000);
     for (const [k,b] of buckets) if (b.window!==window) buckets.delete(k);
@@ -212,6 +222,7 @@ function createReadApi({dataDir,getUsers,getSnapshot,getRevision,now=Date.now}) 
       const match=/^\/api\/v1\/sites\/([A-Za-z0-9_-]+)\/(items|inventory|transactions|summary)$/.exec(url.pathname);
       if (!match) fail(404,'not_found','Endpoint not found');
       if (match[1]!==SITE || !credential.site_ids.includes(SITE)) fail(403,'forbidden','Site not authorized');
+      if(credential.permissions && !credential.permissions.includes('query'))fail(403,'forbidden','Query permission required');
       const type=match[2], revision=getRevision();
       let p;
       if (type==='items'||type==='inventory') {

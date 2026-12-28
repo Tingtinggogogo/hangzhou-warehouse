@@ -17,7 +17,8 @@ const initSqlJs = require('sql.js');
 const { createReadApi } = require('./warehouse-read-api');
 
 const { createReceipts } = require('./warehouse-receipts');
-let receipts, SQL;
+const {createPortal}=require('./warehouse-portal');
+let receipts, SQL, portal;
 const PORT = Number(process.env.PORT || 8787);
 const DIR = process.env.DATA_DIR || path.join(__dirname, 'private');
 fs.mkdirSync(DIR, { recursive: true, mode: 0o700 });
@@ -160,9 +161,11 @@ async function main() {
   REV = Number(JSON.parse(getMeta('rev') || '0'));
   initializeCredentials();
 
-  const readApi = createReadApi({ dataDir: DIR, getUsers: () => JSON.parse(getMeta('users') || '[]'), getSnapshot: readAll, getRevision: () => REV });
+  const getUsers=()=>JSON.parse(getMeta('users') || '[]');
+  portal=createPortal({db:()=>db2,getUsers,atomic,sessionUser,verifyPassword,sendJSON,bodyJSON});
+  const readApi=createReadApi({dataDir:DIR,getUsers,getSnapshot:readAll,getRevision:()=>REV,portal});
   receipts = createReceipts({
-    dataDir: DIR, authenticate: readApi.authenticate, sessionUser, getSnapshot: readAll,
+    dataDir: DIR, authenticate: readApi.authenticate, managed:portal.managed, sessionUser, getSnapshot: readAll,
     db: () => db2, revision: () => REV, setMeta, atomic
   });
   const server = http.createServer((req, res) => {
@@ -174,7 +177,7 @@ async function main() {
     if (p === '/api/v1' || p.startsWith('/api/v1/')) return readApi(req, res);
     if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); return res.end(); }
 
-    if (p === '/healthz') return sendJSON(res, 200, {ok:true,release:'portal-intake-1'});
+    if (p === '/healthz') return sendJSON(res, 200, {ok:true,release:'portal-access-1'});
     if (p.startsWith('/api/')) {
       return api(req, res, p);
     }
@@ -245,10 +248,10 @@ function exposedData() {
   return d;
 }
 const failures = new Map();
-function bodyJSON(req) {
+function bodyJSON(req,limit=5*1024*1024) {
   return new Promise((resolve,reject)=>{
     let size=0, chunks=[];
-    req.on('data',c=>{ size+=c.length; if(size>5*1024*1024){reject(new Error('请求过大'));req.destroy();} else chunks.push(c); });
+    req.on('data',c=>{ size+=c.length; if(size>limit){reject(new Error('请求过大'));req.destroy();} else chunks.push(c); });
     req.on('end',()=>{try{resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));}catch(e){reject(new Error('请求格式错误'));}});
     req.on('error',reject);
   });
@@ -297,6 +300,7 @@ async function api(req,res,p) {
       if(req.headers.origin !== expected)return sendJSON(res,403,{error:'来源验证失败'});
       if(!String(req.headers['content-type']||'').startsWith('application/json'))return sendJSON(res,415,{error:'需要 JSON 请求'});
     }
+    if(p==='/api/portal-access'||p.startsWith('/api/portal-access/'))return portal.handle(req,res,p);
     if(p === '/api/login' && req.method === 'POST') {
       const key = req.socket.remoteAddress;
       const now = Date.now();
@@ -326,25 +330,34 @@ async function api(req,res,p) {
     if(p === '/api/data' && req.method === 'GET')return sendJSON(res,200,{rev:REV,data:exposedData()});
     if(p === '/api/password' && req.method === 'POST') {
       const j=await bodyJSON(req);
-      if(!verifyPassword(user,j.currentPassword))return sendJSON(res,403,{error:'当前密码错误'});
+      const current=sessionUser(req);
+      if(!current||current.id!==user.id)return sendJSON(res,401,{error:'请重新登录'});
+      if(!verifyPassword(current,j.currentPassword))return sendJSON(res,403,{error:'当前密码错误'});
       if(typeof j.password !== 'string' || j.password.length<12 || j.password.length>256)return sendJSON(res,400,{error:'新密码需12至256位'});
       const users=JSON.parse(getMeta('users'));Object.assign(users.find(u=>u.id===user.id),passwordRecord(j.password));
-      backupDb();setMeta('users',JSON.stringify(users));persist();invalidateSessions(user.id);
+      atomic(conn=>{ setMeta('users',users);portal.reset(conn,current,user.id,false); });
+      invalidateSessions(user.id);
       res.setHeader('Set-Cookie',sessionCookie('',0));return sendJSON(res,200,{ok:true});
     }
     if(p === '/api/users' && req.method === 'POST') {
       if(user.role !== 'admin')return sendJSON(res,403,{error:'仅管理员可管理账号'});
       const j=await bodyJSON(req); const users=JSON.parse(getMeta('users'));
+      if(sessionUser(req)?.role!=='admin')return sendJSON(res,403,{error:'请重新登录'});
       if(j.action === 'create') {
-        if(typeof j.username !== 'string' || !/^[a-zA-Z0-9_.-]{1,64}$/.test(j.username) || users.some(u=>u.username===j.username))return sendJSON(res,400,{error:'账号重复或格式无效'});
+        if(typeof j.username !== 'string' || !/^[a-zA-Z0-9_.-]{1,64}$/.test(j.username) || users.some(u=>u.username.toLowerCase()===j.username.toLowerCase()))return sendJSON(res,400,{error:'账号重复或格式无效'});
         if(!['admin','operator'].includes(j.role) || typeof j.password !== 'string' || j.password.length<12 || j.password.length>256)return sendJSON(res,400,{error:'角色无效或密码不足12位'});
         users.push({id:Math.max(...users.map(u=>u.id))+1,username:j.username,display:String(j.display||j.username).slice(0,80),role:j.role,active:true,...passwordRecord(j.password)});
       } else if(j.action === 'toggle') {
         const u=users.find(u=>u.id===j.id);
         if(!u || u.id===user.id || u.username==='admin')return sendJSON(res,400,{error:'不能停用此账号'});
-        u.active=u.active === false;invalidateSessions(u.id);
+        u.active=u.active === false;
       } else return sendJSON(res,400,{error:'操作无效'});
-      backupDb();setMeta('users',JSON.stringify(users));REV++;setMeta('rev',JSON.stringify(REV));persist();return sendJSON(res,200,{users:users.map(publicUser),rev:REV});
+      atomic(conn=>{
+        setMeta('users',users);
+        if(j.action==='toggle')portal.reset(conn,users.find(u=>u.id===j.id),user.id,true);
+      },true);
+      if(j.action==='toggle')invalidateSessions(j.id);
+      return sendJSON(res,200,{users:users.map(publicUser),rev:REV});
     }
     if(p === '/api/data' && req.method === 'PUT') {
       const j=await bodyJSON(req);
