@@ -12,7 +12,7 @@ function ensureSchema(conn){
 }
 
 function createBatches(ctx){
-  const {config,authenticate,sessionUser,db,getSnapshot,revision,atomic,setMeta,
+  const {config,authenticate,managed=()=>false,sessionUser,db,getSnapshot,revision,atomic,setMeta,
     fields,row,json,html,escapeHtml:esc,boundToken,clockDay}=ctx;
   const exists=()=>!!row(db(),"SELECT 1 FROM sqlite_master WHERE type='table' AND name='receipt_batches'");
   const postedIds=()=>exists()?(db().exec('SELECT tx_id FROM receipt_lines WHERE tx_id IS NOT NULL')[0]?.values||[]):[];
@@ -116,7 +116,7 @@ function createBatches(ctx){
     const find=uid=>exists()&&row(db(),'SELECT * FROM receipt_batches WHERE id=? AND actor=?',[uid,actor]);
     function access(b){
       if(!b)fail(404,'not_found','Batch not found');
-      if(browser?!loadCredentials(config).some(c=>c.user_id===actor&&c.token_sha256===b.credential&&c.site_ids.includes('HZ')&&
+      if(browser?managed(actor)||!loadCredentials(config).some(c=>c.user_id===actor&&c.token_sha256===b.credential&&c.site_ids.includes('HZ')&&
         c.scopes.includes('warehouse:read')&&c.scopes.includes('receipt:draft')&&Date.parse(c.expires_at)>Date.now()):
         b.credential!==grant.token_sha256)fail(403,'revoked','Use original active grant');
     }

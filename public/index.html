@@ -94,6 +94,28 @@ hr{border:none;border-top:1px solid var(--line);margin:10px 0}
 #suggestionPanel[open] summary,#suggestionPanel .intake-fields{margin-bottom:10px}
 #sgMessage{color:var(--blue-d)}
 @media(max-width:900px){#tab-in .grid2{grid-template-columns:minmax(0,1fr)}}
+#tab-portal{max-width:1080px;margin:auto;line-height:1.6}
+#tab-portal [hidden]{display:none!important}
+#tab-portal .panel{padding:20px;min-width:0}
+#tab-portal h2{font-size:19px;margin:0}
+#tab-portal .hint,#uPwdNote{font-size:13px;color:#475569;line-height:1.65}
+#tab-portal .portal-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:20px}
+#tab-portal fieldset{border:none;padding:0;margin:0;min-width:0}
+#tab-portal .portal-details{margin:10px 0 14px;overflow-wrap:anywhere}
+#tab-portal .portal-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#tab-portal label{display:block;margin-bottom:9px;color:#334155}
+#tab-portal select,#portalPassword,#portalToken{display:block;width:100%;margin-top:4px;min-width:0}
+#tab-portal input[type=checkbox]{accent-color:var(--blue);margin:0 7px 0 0;vertical-align:middle;width:16px;height:16px}
+#tab-portal ol{margin:8px 0;padding-left:22px}
+#tab-portal li{margin-bottom:7px}
+#tab-portal li::marker{color:var(--blue);font-weight:bold}
+#tab-portal .portal-note{background:#fffbeb;color:#854d0e;padding:10px 12px;border-radius:8px;font-size:13px}
+#portalMsg:empty{display:none}
+#portalMsg{margin-bottom:12px}
+#portalSecret{background:#f0fdf4;border:1px solid #bbf7d0;padding:14px;border-radius:9px}
+#portalToken{font:14px/1.5 monospace;resize:none;overflow-wrap:anywhere;word-break:break-all}
+@media(max-width:760px){#tab-portal .portal-grid{grid-template-columns:minmax(0,1fr)}#tab-portal .panel{padding:14px}}
+@media print{#tab-portal,#uPwd,#tab-users{display:none!important}}
 </style>
 </head>
 <body class="lock-screen"><script>try{document.getElementById("lockBox").style.display="flex"}catch(e){}</script>
@@ -128,6 +150,7 @@ hr{border:none;border-top:1px solid var(--line);margin:10px 0}
   <button data-tab="flow">🧾 流水记录</button>
   <button data-tab="base">📦 物料管理</button>
   <button data-tab="users">👥 账号管理</button>
+  <button data-tab="portal">🔑 AI Portal 授权管理</button>
   <button data-tab="report">📈 报表中心</button>
   <button data-tab="data">💾 导出 / 备份</button>
 </nav>
@@ -321,7 +344,7 @@ hr{border:none;border-top:1px solid var(--line);margin:10px 0}
     <div class="panel">
       <h3>创建账号 <small>仅管理员</small></h3>
       <div class="filters" style="flex-direction:column;align-items:stretch;gap:10px">
-        <label>账号 <input id="uName" placeholder="如 operator3" style="width:100%"></label>
+        <label>账号 <input id="uName" placeholder="请使用个人账号，如 xiaoming.wang" style="width:100%"></label>
         <label>显示姓名 <input id="uDisplay" placeholder="如 王五" style="width:100%"></label>
         <label>角色
           <select id="uRole" style="width:100%">
@@ -329,18 +352,27 @@ hr{border:none;border-top:1px solid var(--line);margin:10px 0}
             <option value="admin">管理员（全部权限，含账号管理）</option>
           </select>
         </label>
-        <label>初始密码 <input id="uPwd" type="text" placeholder="8位以上，含字母和数字" style="width:100%"></label>
+        <label>初始密码 <input id="uPwd" type="password" autocomplete="new-password" minlength="12" maxlength="256" placeholder="至少 12 位，或点击下方生成" style="width:100%"></label>
+        <div>
+          <button class="btn ghost" id="uGenerate">生成随机密码</button>
+          <button class="btn ghost" id="uToggle" aria-controls="uPwd" aria-pressed="false">显示</button>
+          <button class="btn ghost" id="uCopy">复制密码</button>
+          <div id="uPwdNote" class="hint" role="status">请在添加前妥善保存初始密码。创建成功后密码会清空。</div>
+        </div>
         <div><button class="btn" id="uAdd">➕ 添加账号</button></div>
         <div class="err" id="uErr"></div><div class="ok" id="uOk"></div>
       </div>
       <hr>
+      <div id="accountPasswordHome">
       <b>修改我的密码</b>
-      <div class="filters" style="margin-top:6px;flex-direction:column;align-items:stretch;gap:8px">
-        <label>当前密码 <input id="uCur" type="password"></label>
-        <label>新密码 <input id="uNew" type="password" placeholder="至少12位"></label>
-        <label>再次输入 <input id="uNew2" type="password"></label>
+      <div id="accountPassword" class="filters" style="margin-top:6px;flex-direction:column;align-items:stretch;gap:8px">
+        <div class="hint">改密后需重新登录，原有个人 Token 失效。首次使用请先改密，再生成 Token。</div>
+        <label>当前密码 <input id="uCur" type="password" autocomplete="current-password"></label>
+        <label>新密码 <input id="uNew" type="password" autocomplete="new-password" placeholder="至少 12 位" minlength="12" maxlength="256"></label>
+        <label>再次输入 <input id="uNew2" type="password" autocomplete="new-password" maxlength="256"></label>
         <div><button class="btn green" id="uChangePwd">✔ 修改密码</button></div>
         <div class="err" id="uPwdErr"></div><div class="ok" id="uPwdOk"></div>
+      </div>
       </div>
     </div>
     <div class="panel">
@@ -350,6 +382,80 @@ hr{border:none;border-top:1px solid var(--line);margin:10px 0}
       </div>
     </div>
   </div>
+</section>
+
+<section class="tab" id="tab-portal">
+  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px">
+    <h2>AI Portal 授权管理</h2>
+    <button class="btn ghost" id="portalRefresh">刷新状态</button>
+  </div>
+  <div id="portalMsg" role="status" aria-live="polite"></div>
+  <fieldset id="portalControls" hidden>
+    <div class="panel" id="portalAdmin" hidden>
+      <h3>员工授权 <small>仅管理员可见</small></h3>
+      <div class="portal-grid">
+        <div>
+          <label>员工账号<select id="portalEmployee"></select></label>
+          <p class="portal-details" id="portalEmployeeStatus"></p>
+          <div class="hint">只给已核实归属的个人账号授权。员工登录仓库网页后自行生成 Token，管理员无法查看员工的密钥。</div>
+        </div>
+        <fieldset id="portalPolicy" hidden>
+          <label><input type="checkbox" id="portalHZ">杭州仓库（HZ）</label>
+          <fieldset id="portalPermissions">
+            <label><input type="checkbox" id="portalQuery">查询物料、库存、流水及汇总</label>
+            <label><input type="checkbox" id="portalPreview" aria-describedby="portalPreviewHint">核对入库清单</label>
+            <p id="portalPreviewHint" class="hint">仅预览可检查单据字段。同时开启查询后可匹配物料并显示库存及库位。</p>
+            <label>每次生成 Token 的有效期
+              <select id="portalTTL"><option value="1">1 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="90">90 天</option></select>
+            </label>
+          </fieldset>
+          <div class="portal-controls">
+            <button class="btn" id="portalSave">保存授权</button>
+            <button class="btn ghost" id="portalAdminRevoke">撤销员工 Token</button>
+            <button class="btn red" id="portalDisable">停用 AI 授权</button>
+          </div>
+          <div id="portalHelp" class="hint" role="status"></div>
+        </fieldset>
+      </div>
+    </div>
+    <div class="portal-grid">
+      <div class="panel">
+        <h3>我的 Token <span id="portalBadge" class="badge"></span></h3>
+        <b id="portalOwner"></b>
+        <div class="portal-details" id="portalStatus"></div>
+        <details id="portalPasswordChange" hidden style="margin:12px 0">
+          <summary style="cursor:pointer;color:var(--blue-d)">首次使用？先修改我的仓库密码</summary>
+        </details>
+        <div id="portalSecret" hidden>
+          <label>个人 Token · 仅本次显示<textarea id="portalToken" readonly rows="2" spellcheck="false" autocomplete="off"></textarea></label>
+          <div class="portal-controls">
+            <button class="btn" id="portalCopy">复制 Token</button>
+            <button class="btn ghost" id="portalClose">关闭并清除</button>
+          </div>
+          <div class="hint" id="portalCopyMsg" role="status"></div>
+        </div>
+        <div id="portalActions" hidden>
+          <label>输入本人仓库登录密码以验证身份
+            <input type="password" autocomplete="current-password" id="portalPassword" maxlength="256" placeholder="仓库网页密码">
+          </label>
+          <div class="portal-controls">
+            <button class="btn" id="portalIssue">生成 Token</button>
+            <button class="btn ghost" id="portalRevoke">撤销我的 Token</button>
+          </div>
+          <div class="hint">每人同时只有一个有效 Token。换发后请在 Portal 更新个人凭证。</div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>如何绑定到公司助手</h3>
+        <ol>
+          <li>用本人的仓库账号生成 Token，先复制，再切换页面。</li>
+          <li>在公司 AI Portal 打开已绑定仓库工具的<b>知识问答助手</b>，新建对话，输入“杭州仓库，请查询我的授权站点”。</li>
+          <li>在仓库集成的<b>个人凭证框</b>内粘贴 Token，保存后再查询。授权站点应包含 HZ。</li>
+        </ol>
+        <div class="portal-note">请勿把 Token 或仓库密码发到聊天中，也不要填入共享凭证。AI 只能查询或预览，正式入库仍须本人在仓库网页确认。</div>
+      </div>
+    </div>
+  </fieldset>
 </section>
 
 <section class="tab" id="tab-report">
@@ -659,8 +765,8 @@ async function tryResumeSession(){
 }
 /* =================== 权限 =================== */
 const PERM={
-  admin:{ nav:['home','stock','in','out','count','flow','report','base','users','data'], actions:'*' },
-  operator:{ nav:['home','stock','in','out','count','flow','report','data'], actions:['directIn','directOut','directAdjust','exportData'] }
+  admin:{ nav:['home','stock','in','out','count','flow','report','base','users','portal','data'], actions:'*' },
+  operator:{ nav:['home','stock','in','out','count','flow','report','portal','data'], actions:['directIn','directOut','directAdjust','exportData'] }
 };
 function hasPerm(a){
   if(!CURRENT) return false;
@@ -1167,17 +1273,275 @@ $('bLoc').addEventListener('change',renderBase);
 
 /* =================== 账号管理 =================== */
 async function changeOwnPwd(){
+ if($('uChangePwd').disabled)return;
  $('uPwdErr').textContent='';
+ if(!$('uCur').value || $('uNew').value.length<12)return $('uPwdErr').textContent='请填写当前密码及至少 12 位的新密码。';
  if($('uNew').value!==$('uNew2').value)return $('uPwdErr').textContent='两次输入不一致';
- try{await apiJSON('/api/password',{method:'POST',body:JSON.stringify({currentPassword:$('uCur').value,password:$('uNew').value})});alert('密码已修改，请重新登录');location.reload();}catch(e){$('uPwdErr').textContent=e.message;}
+ if(!confirm('修改密码后会退出当前账号，原有个人 Token 也会失效。确认修改吗？'))return;
+ $('uChangePwd').disabled=true;
+ try{
+   const response=apiJSON('/api/password',{method:'POST',body:JSON.stringify({currentPassword:$('uCur').value,password:$('uNew').value})});
+   clearPwdForm();
+   await response;
+   showLock();
+   alert('密码已修改，请重新登录。');
+   location.reload();
+ }catch(e){$('uPwdErr').textContent=e.message;}
+ finally{$('uChangePwd').disabled=false;}
+}
+function clearPwdForm(){
+  for(const id of ['uCur','uNew','uNew2'])$(id).value='';
+  $('uPwdErr').textContent='';
 }
 $('uChangePwd').addEventListener('click', changeOwnPwd);
 
+function hideInitialPassword(){
+  $('uPwd').type='password';
+  $('uToggle').textContent='显示';
+  $('uToggle').setAttribute('aria-pressed','false');
+}
+$('uGenerate').addEventListener('click',()=>{
+  if($('uPwd').value && !confirm('要替换尚未提交的初始密码吗？'))return;
+  hideInitialPassword();
+  const bytes=crypto.getRandomValues(new Uint8Array(18));
+  $('uPwd').value=btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_');
+  bytes.fill(0);
+  $('uPwdNote').textContent='已生成 24 位随机密码，请先复制并妥善保存，再添加账号。';
+});
+$('uToggle').addEventListener('click',()=>{
+  if($('uPwd').type==='text')return hideInitialPassword();
+  $('uPwd').type='text';
+  $('uToggle').textContent='隐藏';
+  $('uToggle').setAttribute('aria-pressed','true');
+});
+$('uCopy').addEventListener('click',async()=>{
+  if(!$('uPwd').value)return $('uPwdNote').textContent='请先输入或生成初始密码。';
+  try{
+    await navigator.clipboard.writeText($('uPwd').value);
+    hideInitialPassword();
+    $('uPwdNote').textContent='密码已复制。请通过安全渠道交给本人，避免发到聊天中。';
+  }catch(e){$('uPwdNote').textContent='无法自动复制，请点“显示”后手动复制。';}
+});
 async function addUser(){
+ if($('uAdd').disabled)return;
+ $('uAdd').disabled=true;
+ hideInitialPassword();
  $('uErr').textContent='';$('uOk').textContent='';
  try{var j=await apiJSON('/api/users',{method:'POST',body:JSON.stringify({action:'create',username:$('uName').value.trim(),display:$('uDisplay').value.trim(),role:$('uRole').value,password:$('uPwd').value})});DB.users=j.users;NET.rev=j.rev;renderUsers();$('uPwd').value='';$('uOk').textContent='账号已创建';}catch(e){$('uErr').textContent=e.message;}
+ finally{$('uAdd').disabled=false;}
 }
 $('uAdd').addEventListener('click', addUser);
+
+// 授权操作不走库存快照。只将服务端返回的权限状态留在当前页面。
+(function portalAccess(){
+  const path='/api/portal-access';
+  let personal=null, staff=[], epoch=0, secretTimer=0, busy=false;
+  const active=()=>$('tab-portal').classList.contains('active');
+  const allowed=r=>r.active && r.eligible && r.site_ids.includes('HZ') && r.permissions.length>0;
+  const selected=()=>staff.find(r=>String(r.id)===$('portalEmployee').value);
+  function notice(message,error=false){
+    $('portalMsg').textContent=message;
+    $('portalMsg').className=error?'err':'ok';
+  }
+  function clearSecret(){
+    clearTimeout(secretTimer);
+    $('portalPassword').value='';
+    $('portalToken').value='';
+    $('portalSecret').hidden=true;
+    $('portalCopyMsg').textContent='';
+    $('portalActions').hidden=!personal || !allowed(personal);
+  }
+  function clearPage(){
+    ++epoch;
+    personal=null;
+    staff=[];
+    clearSecret();
+    $('portalControls').hidden=true;
+    $('portalEmployee').replaceChildren();
+    $('portalOwner').textContent=$('portalStatus').textContent=$('portalEmployeeStatus').textContent='';
+    notice('');
+    setBusy(false);
+  }
+  function setBusy(b){
+    busy=b;
+    $('portalControls').disabled=b;
+    $('portalRefresh').disabled=b;
+  }
+  function tokenState(r){
+    if(!r.active)return '账号已停用';
+    if(!r.eligible)return '仅限个人账号';
+    if(!allowed(r))return '未授权';
+    return r.token_status==='active'?'Token 有效':r.token_status==='expired'?'Token 已过期':'尚无有效 Token';
+  }
+  function describe(r){
+    if(!r.active)return '账号已停用，请联系仓库管理员。';
+    if(!r.eligible)return '默认或公共账号不能生成 Token。请使用个人账号登录。';
+    if(!allowed(r))return '尚无杭州仓库的 AI 权限，请联系管理员分配。';
+    const abilities=r.permissions.map(p=>p==='query'?'数据查询':'清单预览').join('、');
+    const expiry=r.token_status==='active' && r.expires_at
+      ?'，到期时间为 '+new Date(r.expires_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})+'（北京时间）':'';
+    return '杭州仓库（HZ） · '+abilities+' · 每次授权 '+r.ttl_days+' 天'+expiry;
+  }
+  function policyHint(){
+    const r=selected();
+    if(!r)return;
+    const valid=$('portalHZ').checked && ($('portalQuery').checked || $('portalPreview').checked);
+    $('portalPermissions').disabled=!$('portalHZ').checked;
+    const same=valid && r.site_ids.includes('HZ') && r.permissions.includes('query')===$('portalQuery').checked &&
+      r.permissions.includes('preview')===$('portalPreview').checked && r.ttl_days===Number($('portalTTL').value);
+    $('portalSave').disabled=!valid || same;
+    $('portalHelp').textContent=valid?'修改仓库、功能或有效期后，原 Token 立即失效。撤销 Token 后员工仍可重新生成。':
+      '请勾选杭州仓库和至少一项功能。若要禁止生成新 Token，请点“停用 AI 授权”。';
+  }
+  function showEmployee(){
+    const r=selected();
+    $('portalPolicy').hidden=!r || !r.active || !r.eligible;
+    $('portalEmployeeStatus').textContent=r?tokenState(r)+' · '+describe(r):'选择一名员工，查看或调整其 AI 权限。';
+    if($('portalPolicy').hidden)return;
+    $('portalHZ').checked=r.site_ids.includes('HZ');
+    $('portalQuery').checked=r.permissions.includes('query');
+    $('portalPreview').checked=r.permissions.includes('preview');
+    $('portalTTL').value=String(r.ttl_days || 7);
+    $('portalDisable').hidden=!allowed(r);
+    $('portalAdminRevoke').hidden=r.token_status!=='active';
+    policyHint();
+  }
+  function render(info){
+    if(!CURRENT || info.self.id!==CURRENT.id)throw Error('当前登录账号已变更，请刷新仓库网页。');
+    personal=info.self;
+    $('portalPasswordChange').hidden=personal.role!=='operator';
+    $(personal.role==='operator'?'portalPasswordChange':'accountPasswordHome').append($('accountPassword'));
+    $('portalOwner').textContent=personal.display+'（'+personal.username+'）';
+    $('portalStatus').textContent=describe(personal);
+    const issued=personal.token_status==='active';
+    $('portalBadge').textContent=tokenState(personal);
+    $('portalBadge').className='badge '+(issued?'b-ok':allowed(personal)?'b-adj':'b-zero');
+    $('portalIssue').textContent=issued?'重新生成 Token':'生成 Token';
+    $('portalRevoke').hidden=!issued;
+    $('portalActions').hidden=!allowed(personal) || !$('portalSecret').hidden;
+    $('portalAdmin').hidden=personal.role!=='admin' || !Array.isArray(info.employees);
+    if(!$('portalAdmin').hidden){
+      const selector=$('portalEmployee'), old=selector.value;
+      staff=info.employees;
+      selector.replaceChildren(new Option('选择员工账号',''));
+      for(const r of staff)selector.add(new Option(r.display+'（'+r.username+'） · '+tokenState(r),String(r.id)));
+      if(staff.some(r=>String(r.id)===old))selector.value=old;
+      showEmployee();
+    }
+    $('portalControls').hidden=false;
+  }
+  async function run(action='',body=null){
+    if(busy || !active())return;
+    const request=++epoch, owner=CURRENT.id;
+    const current=()=>request===epoch && active() && CURRENT?.id===owner;
+    clearSecret();
+    setBusy(true);
+    notice(action?'正在提交…':'正在读取权限…');
+    let saved=false, error='';
+    try{
+      if(action){
+        const response=apiJSON(path+'/'+action,{method:'POST',body:JSON.stringify(body)});
+        if(action==='issue')body.password='';
+        const result=await response;
+        if(!current())return;
+        saved=true;
+        if(action==='issue' && !document.hidden){
+          $('portalToken').value=result.token;
+          $('portalSecret').hidden=false;
+          $('portalActions').hidden=true;
+          $('portalCopyMsg').textContent='请先复制。2 分钟后或离开本页时自动清除显示。';
+          secretTimer=setTimeout(()=>{clearSecret();notice('已清除本次显示。若未复制，请重新生成。');},120000);
+        }
+      }
+    }catch(e){error=e.message || '提交失败，请刷新状态。';}
+    if(!current())return;
+    try{
+      const info=await apiJSON(path,{cache:'no-store'});
+      if(!current())return;
+      render(info);
+      if(error)notice(error,true);
+      else if(action==='issue')notice($('portalSecret').hidden?'Token 已生成但未显示，请重新生成。':'已生成个人 Token，请及时复制。');
+      else if(action==='grants')notice(body.site_ids.length?'已保存员工授权。请员工本人登录生成 Token。':'已停用 AI 授权，原 Token 已失效。');
+      else if(action==='revoke')notice('Token 已撤销，原凭证立即失效。');
+      else notice('');
+    }catch(e){
+      if(!current())return;
+      if($('portalSecret').hidden)$('portalControls').hidden=true;
+      else $('portalAdmin').hidden=true;
+      notice((saved?'提交成功。':error)+'未能刷新状态，请先核实当前授权。'+e.message,true);
+    }finally{if(current())setBusy(false);}
+  }
+  $('portalRefresh').onclick=()=>run();
+  $('portalPasswordChange').ontoggle=()=>{
+    if($('portalPasswordChange').open)clearSecret();
+    else clearPwdForm();
+  };
+  $('portalEmployee').onchange=showEmployee;
+  for(const id of ['portalHZ','portalQuery','portalPreview','portalTTL'])$(id).onchange=policyHint;
+  $('portalSave').onclick=()=>{
+    const r=selected();
+    if(!r || $('portalSave').disabled || !confirm('保存 '+r.username+' 的杭州仓库 AI 权限？原 Token 将立即失效。'))return;
+    const permissions=[];
+    if($('portalQuery').checked)permissions.push('query');
+    if($('portalPreview').checked)permissions.push('preview');
+    run('grants',{user_id:r.id,site_ids:['HZ'],permissions,ttl_days:Number($('portalTTL').value),version:r.version});
+  };
+  $('portalDisable').onclick=()=>{
+    const r=selected();
+    if(r && confirm('停用 '+r.username+' 的 AI 权限并撤销现有 Token？其仓库网页登录不受影响。'))
+      run('grants',{user_id:r.id,site_ids:[],permissions:[],ttl_days:r.ttl_days,version:r.version});
+  };
+  $('portalAdminRevoke').onclick=()=>{
+    const r=selected();
+    if(r && confirm('撤销 '+r.username+' 的 Token？该员工仍可重新生成。'))run('revoke',{user_id:r.id,version:r.version});
+  };
+  $('portalIssue').onclick=()=>{
+    if(!$('portalPassword').value){notice('请输入本人的仓库登录密码。',true);$('portalPassword').focus();return;}
+    if(personal.token_status==='active' && !confirm('重新生成后旧 Token 立即失效，须在 AI Portal 更新个人凭证。继续吗？'))return;
+    $('portalPasswordChange').open=false;
+    run('issue',{version:personal.version,password:$('portalPassword').value});
+  };
+  $('portalRevoke').onclick=()=>{
+    if(confirm('撤销我的 Token？原有连接将立即失效。'))run('revoke',{version:personal.version});
+  };
+  $('portalCopy').onclick=async()=>{
+    if(!$('portalToken').value)return;
+    try{
+      await navigator.clipboard.writeText($('portalToken').value);
+      if($('portalToken').value)$('portalCopyMsg').textContent='已复制，请仅粘贴到个人凭证框。粘贴后请清除剪贴板。';
+    }catch(e){
+      $('portalToken').select();
+      $('portalCopyMsg').textContent='自动复制失败，请手动复制选中的 Token。';
+    }
+  };
+  $('portalClose').onclick=()=>{clearSecret();notice('已清除本次显示，Token 仍然有效。');};
+  function leave(){
+    clearPage();
+    clearPwdForm();
+    $('portalPasswordChange').open=false;
+    hideInitialPassword();
+    $('uPwd').value='';
+    $('uPwdNote').textContent='请在添加前妥善保存初始密码。创建成功后密码会清空。';
+  }
+  $('nav').addEventListener('click',e=>{
+    const button=e.target.closest('button[data-tab]');
+    if(!button || button.hidden)return;
+    if(button.dataset.tab!=='users')leave();
+    else clearPage();
+    if(active())run();
+  });
+  $('ubLogout').addEventListener('click',leave);
+  $('uChangePwd').addEventListener('click',clearSecret);
+  window.addEventListener('pagehide',leave);
+  window.addEventListener('pageshow',e=>{if(e.persisted && active())run();});
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden){
+      hideInitialPassword();
+      if(!$('portalSecret').hidden)notice('已清除本次显示。若未复制，请重新生成。');
+      clearSecret();
+    }
+  });
+})();
 
 function renderUsers(){
   if(!CURRENT) return;

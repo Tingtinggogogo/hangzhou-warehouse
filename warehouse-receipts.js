@@ -112,11 +112,11 @@ function show(res,d,user,token) {
     "}catch{msg.textContent='返回结果不确定，请刷新查看原单状态，不要重新建单。'}}");
 }
 
-function createReceipts({dataDir,authenticate,sessionUser,getSnapshot,db,revision,setMeta,atomic}) {
+function createReceipts({dataDir,authenticate,managed=()=>false,sessionUser,getSnapshot,db,revision,setMeta,atomic}) {
   const suggest=require('./warehouse-suggestions').suggestions({db,atomic,getSnapshot,revision,row,fields,string});
   const secret=crypto.randomBytes(32);
   const config=path.join(dataDir,CONFIG_NAME);
-  const batches=require('./warehouse-batches').createBatches({config,authenticate,sessionUser,db,getSnapshot,
+  const batches=require('./warehouse-batches').createBatches({config,authenticate,managed,sessionUser,db,getSnapshot,
     revision,atomic,setMeta,fields,row,json,html,escapeHtml,boundToken,clockDay});
   function protectPosted(next,prev) {
     const posted=batches.postedIds();
@@ -221,7 +221,9 @@ function createReceipts({dataDir,authenticate,sessionUser,getSnapshot,db,revisio
         const body=await json(req,65536);
         const credential=authenticate(req);
         if (doc[1]!==SITE || !credential.site_ids.includes(SITE)) fail(403,'forbidden','Site not authorized');
-        return send(200,reviewDocument(body,getSnapshot(),revision(),clockDay()));
+        if(credential.permissions && !credential.permissions.includes('preview'))fail(403,'forbidden','Preview permission required');
+        const canMatch=!credential.permissions || credential.permissions.includes('query');
+        return send(200,reviewDocument(body,canMatch?getSnapshot():null,revision(),clockDay()));
       }
       const route=page? /^\/approve\/receipts\/([a-f0-9-]{36})$/.exec(pathname):
         /^\/api\/v1\/sites\/([A-Za-z0-9_-]+)\/receipts\/drafts(?:\/([a-f0-9-]{36})(?:\/(cancel|commit))?)?$/.exec(pathname);
@@ -277,7 +279,7 @@ function createReceipts({dataDir,authenticate,sessionUser,getSnapshot,db,revisio
       if (credential && credential.token_sha256!==rec.credential && req.method!=='GET' && op!=='cancel')
         fail(403,'draft_revoked','Edit with the original credential only');
       if (page||commit) {
-        if (!loadCredentials(config).some(c=>c.user_id===actor && c.token_sha256===rec.credential &&
+        if (managed(actor) || !loadCredentials(config).some(c=>c.user_id===actor && c.token_sha256===rec.credential &&
             c.scopes.includes('warehouse:read') && c.scopes.includes('receipt:draft') && c.site_ids.includes(SITE) &&
             Date.parse(c.expires_at)>Date.now())) fail(403,'draft_revoked','Draft credential revoked');
         if (page) return show(res,view(d),user,boundToken(req,d));

@@ -55,10 +55,11 @@ function match(line,items,issues) {
     candidates:chosen?[]:options.slice(0,5).map(project)};
 }
 function reviewDocument(body,snapshot,revision,today) {
+  const canMatch=snapshot!==null;
   checkObject(body,['document_type','lines']);
   if (!types.includes(body.document_type)||!Array.isArray(body.lines)||!body.lines.length||body.lines.length>50)
     fail(422,'invalid_document','Specify document type and 1 to 50 lines');
-  const items=buildInventory(snapshot), refs=new Set(), groups=new Map();
+  const items=canMatch?buildInventory(snapshot):[], refs=new Set(), groups=new Map();
   const lines=body.lines.map(line=>{
     checkLine(line);
     const label=normalize(line.source_line);
@@ -66,7 +67,8 @@ function reviewDocument(body,snapshot,revision,today) {
     refs.add(label);
     const issues=[],warnings=[];
     if(line.uncertain_fields.length) issues.push('verify_extraction');
-    const result=match(line,items,issues);
+    if(!canMatch) issues.push('query_permission_required');
+    const result=canMatch?match(line,items,issues):{item:null,candidates:[],candidate_count:0};
     const item=result.item;
     if ((line.color||line.size||line.packaging) && (!line.item_id || line.variant_confirmed!==true))
       issues.push('verify_variant');
